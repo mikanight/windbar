@@ -3,20 +3,7 @@ import Adw from 'gi://Adw';
 
 import {ExtensionPreferences} from 'resource:///org/gnome/Shell/Extensions/js/extensions/prefs.js';
 
-const PROTOCOLS = [
-    ['auto', 'Авто'],
-    ['wireguard', 'WireGuard'],
-    ['udp', 'OpenVPN UDP'],
-    ['tcp', 'OpenVPN TCP'],
-    ['stealth', 'Stealth'],
-    ['wstunnel', 'WStunnel'],
-];
-
-const PANEL_POSITIONS = [
-    ['center', 'По центру (рядом с часами)'],
-    ['left', 'Слева'],
-    ['right', 'Справа'],
-];
+import {PROTOCOLS, PANEL_POSITIONS} from './constants.js';
 
 export default class WindbarPreferences extends ExtensionPreferences {
     fillPreferencesWindow(window) {

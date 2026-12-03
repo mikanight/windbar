@@ -1,0 +1,121 @@
+
+export const MIN_POLL_INTERVAL = 5;
+export const MAX_POLL_INTERVAL = 3600;
+
+export function clampPollInterval(value) {
+    const number = Number(value);
+    if (!Number.isFinite(number))
+        return MIN_POLL_INTERVAL;
+    return Math.min(MAX_POLL_INTERVAL, Math.max(MIN_POLL_INTERVAL, Math.trunc(number)));
+}
+
+export function statusSummary(status) {
+    const value = status ?? {};
+    const parts = [];
+    if (value.connected)
+        parts.push(`Подключено: ${value.location || '…'}`);
+    else
+        parts.push('Отключено');
+    if (value.protocol)
+        parts.push(value.protocol);
+    if (value.connected && value.ip)
+        parts.push(`IP ${value.ip}`);
+    if (value.loggedIn === false)
+        parts.push('не выполнен вход');
+    return parts.join('  ·  ');
+}
+
+export function toggleLabel(status, busy = false) {
+    if (busy)
+        return 'Выполняется…';
+    return status?.connected ? 'Отключить' : 'Подключить';
+}
+
+export function shouldShowRotate(status) {
+    return status?.connected === true;
+}
+
+export function shouldShowLogin(status) {
+    return status?.loggedIn === false;
+}
+
+export function iconKind(status) {
+    return status?.connected ? 'connected' : 'disconnected';
+}
+
+export function shouldApplyFirewall(status, itemState, pending) {
+    if (!status || pending > 0)
+        return false;
+    return itemState !== status.firewallOn;
+}
+
+export function shouldNotifyConnected({busy, succeeded, status} = {}) {
+    return !busy && succeeded === true && status?.connected === true;
+}
+
+export function shortError(error) {
+    return String(error?.message ?? error ?? '').split('\n').filter(Boolean).pop() ||
+        'неизвестная ошибка';
+}
+
+export function connectArgs(protocol, target) {
+    const args = ['connect', target];
+    if (protocol && protocol !== 'auto')
+        args.push(protocol);
+    return args;
+}
+
+export function shouldBlockConnect(busy) {
+    return busy === true;
+}
+
+export function formatLocationLabel(location) {
+    if (location.city)
+        return `${location.city} — ${location.nickname}`;
+    return location.nickname;
+}
+
+export function groupLocationsByRegion(locations) {
+    const byRegion = new Map();
+    for (const location of locations ?? []) {
+        const region = location.region || 'Другое';
+        if (!byRegion.has(region))
+            byRegion.set(region, []);
+        byRegion.get(region).push(location);
+    }
+    return [...byRegion.keys()].sort().map(region => [region, byRegion.get(region)]);
+}
+
+export const ERROR_VISIBLE_MS = 5000;
+
+export function favoriteKey(location) {
+    const value = location ?? {};
+    return JSON.stringify([
+        String(value.region ?? ''),
+        String(value.city ?? ''),
+        String(value.nickname ?? ''),
+    ]);
+}
+
+function matchesFavorite(location, favoriteKeys) {
+    return favoriteKeys.has(favoriteKey(location)) || favoriteKeys.has(location.full);
+}
+
+export function shouldShowError(errorUntil, now) {
+    if (!Number.isFinite(errorUntil) || errorUntil === 0)
+        return false;
+    return Number(now) < errorUntil;
+}
+
+export function localFavoriteLocations(locations, favoriteKeys) {
+    const local = new Map();
+    for (const location of locations ?? []) {
+        if (matchesFavorite(location, favoriteKeys))
+            local.set(location.full, location);
+    }
+    return [...local.values()];
+}
+
+export function accountFavoriteLocations(favorites, favoriteKeys) {
+    return (favorites ?? []).filter(location => !matchesFavorite(location, favoriteKeys));
+}

@@ -1,0 +1,9 @@
+.windbar-panel-button {
+    -natural-hpadding: 0;
+    -minimum-hpadding: 0;
+}
+
+.windbar-panel-button .system-status-icon {
+    padding: 0;
+    margin: 0;
+}

@@ -62,8 +62,11 @@ glib-compile-schemas --strict schemas
 gnome-extensions pack -f -o /tmp \
   --extra-source=cli.js \
   --extra-source=parser.js \
+  --extra-source=constants.js \
+  --extra-source=ui-model.js \
   --extra-source=windbar-connected.svg \
   --extra-source=windbar-disconnected.svg \
+  --extra-source=stylesheet.css \
   .
 ```
 

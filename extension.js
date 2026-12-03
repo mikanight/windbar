@@ -8,25 +8,43 @@ import * as PopupMenu from 'resource:///org/gnome/shell/ui/popupMenu.js';
 import * as NetworkStatus from 'resource:///org/gnome/shell/ui/status/network.js';
 import {Extension} from 'resource:///org/gnome/shell/extensions/extension.js';
 
-import {WindscribeCli} from './cli.js';
+import {WindscribeCli, CONNECT_TIMEOUT_SECONDS} from './cli.js';
 import {parseStatus, parseLocations} from './parser.js';
+import {PROTOCOLS, isKnownPanelPosition} from './constants.js';
+import {
+    clampPollInterval,
+    statusSummary,
+    toggleLabel,
+    shouldShowRotate,
+    shouldShowLogin,
+    iconKind,
+    shouldApplyFirewall,
+    shouldNotifyConnected,
+    shouldShowError,
+    ERROR_VISIBLE_MS,
+    favoriteKey,
+    shortError,
+    connectArgs,
+    shouldBlockConnect,
+    formatLocationLabel,
+    groupLocationsByRegion,
+    localFavoriteLocations,
+    accountFavoriteLocations,
+} from './ui-model.js';
 
-const MAX_LOCATIONS = 200;
 const ACTIVATION_ERROR_SUPPRESS_SECONDS = 8;
 
 let suppressActivationErrorsUntil = 0;
 
-const PROTOCOLS = [
-    ['auto', 'Авто'],
-    ['wireguard', 'WireGuard'],
-    ['udp', 'OpenVPN UDP'],
-    ['tcp', 'OpenVPN TCP'],
-    ['stealth', 'Stealth'],
-    ['wstunnel', 'WStunnel'],
-];
-
 export default class WindbarExtension extends Extension {
     enable() {
+        this._destroyed = false;
+        this._busy = false;
+        this._firewallSyncing = false;
+        this._firewallPending = 0;
+        this._loadingLocations = false;
+        this._errorUntil = 0;
+        this._settingsIds = [];
         this._settings = this.getSettings();
         this._cli = new WindscribeCli();
         this._installed = GLib.find_program_in_path('windscribe-cli') !== null;
@@ -46,6 +64,7 @@ export default class WindbarExtension extends Extension {
         );
 
         this._button = new PanelMenu.Button(0.0, this.metadata.name, false);
+        this._button.add_style_class_name('windbar-panel-button');
         this._icon = new St.Icon({
             gicon: this._disconnectedIcon,
             style_class: 'system-status-icon',
@@ -56,7 +75,7 @@ export default class WindbarExtension extends Extension {
         Main.panel.addToStatusArea(this.uuid, this._button, 0, this._panelBoxName());
 
         this._button.menu.connect('open-state-changed', (_menu, open) => {
-            if (!open)
+            if (!open || this._destroyed)
                 return;
             this._refresh();
             if (!this._locationsLoaded)
@@ -66,24 +85,57 @@ export default class WindbarExtension extends Extension {
         this._refresh();
         this._restartPolling();
 
-        this._settings.connect('changed::default-protocol', () => {
-            this._protocol = this._settings.get_string('default-protocol');
-            this._rebuildProtocols();
-        });
-        this._settings.connect('changed::poll-interval', () => this._restartPolling());
-        this._settings.connect('changed::panel-position', () => this._positionButton());
+        this._settingsIds.push(
+            this._settings.connect('changed::default-protocol', () => {
+                if (this._destroyed || !this._settings)
+                    return;
+                const protocol = this._settings.get_string('default-protocol');
+                if (protocol === this._protocol)
+                    return;
+                this._protocol = protocol;
+                this._rebuildProtocols();
+            }),
+            this._settings.connect('changed::poll-interval', () => this._restartPolling()),
+            this._settings.connect('changed::panel-position', () => this._positionButton()),
+        );
     }
 
     disable() {
+        this._destroyed = true;
+        this._busy = false;
+        this._loadingLocations = false;
+        this._firewallSyncing = false;
+        this._firewallPending = 0;
+        this._errorUntil = 0;
+        suppressActivationErrorsUntil = 0;
+
         if (this._pollId) {
             GLib.Source.remove(this._pollId);
             this._pollId = 0;
         }
 
+        if (this._settings) {
+            for (const id of this._settingsIds)
+                this._settings.disconnect(id);
+        }
+        this._settingsIds = [];
+
         this._unpatchActivationErrorNotification();
 
+        this._cli?.cancel();
         this._button?.destroy();
         this._button = null;
+        this._statusItem = null;
+        this._toggleItem = null;
+        this._locationsItem = null;
+        this._favoritesItem = null;
+        this._accountFavoritesItem = null;
+        this._protocolItem = null;
+        this._firewallItem = null;
+        this._rotateItem = null;
+        this._pinItem = null;
+        this._loginItem = null;
+        this._refreshItem = null;
         this._cli = null;
         this._settings = null;
     }
@@ -91,6 +143,8 @@ export default class WindbarExtension extends Extension {
     _patchActivationErrorNotification() {
         const proto = NetworkStatus.Indicator.prototype;
         if (proto._windbarOnActivationFailed)
+            return;
+        if (typeof proto._onActivationFailed !== 'function')
             return;
 
         proto._windbarOnActivationFailed = proto._onActivationFailed;
@@ -116,11 +170,15 @@ export default class WindbarExtension extends Extension {
     }
 
     _panelBoxName() {
+        if (!this._settings)
+            return 'right';
         const name = this._settings.get_string('panel-position');
-        return ['left', 'center', 'right'].includes(name) ? name : 'right';
+        return isKnownPanelPosition(name) ? name : 'right';
     }
 
     _positionButton() {
+        if (this._destroyed || !this._button)
+            return;
         const boxes = {
             left: Main.panel._leftBox,
             center: Main.panel._centerBox,
@@ -137,13 +195,15 @@ export default class WindbarExtension extends Extension {
     }
 
     _restartPolling() {
+        if (this._destroyed || !this._settings)
+            return;
         if (this._pollId) {
             GLib.Source.remove(this._pollId);
             this._pollId = 0;
         }
         this._pollId = GLib.timeout_add_seconds(
             GLib.PRIORITY_DEFAULT,
-            this._settings.get_int('poll-interval'),
+            clampPollInterval(this._settings.get_int('poll-interval')),
             () => {
                 this._refresh();
                 return GLib.SOURCE_CONTINUE;
@@ -168,6 +228,10 @@ export default class WindbarExtension extends Extension {
         this._favoritesItem = new PopupMenu.PopupSubMenuMenuItem('Избранное', false);
         this._button.menu.addMenuItem(this._favoritesItem);
 
+        this._accountFavoritesItem = new PopupMenu.PopupSubMenuMenuItem('Избранное Windscribe', false);
+        this._accountFavoritesItem.visible = false;
+        this._button.menu.addMenuItem(this._accountFavoritesItem);
+
         this._button.menu.addMenuItem(new PopupMenu.PopupSeparatorMenuItem());
 
         this._protocolItem = new PopupMenu.PopupSubMenuMenuItem('Протокол', false);
@@ -175,7 +239,11 @@ export default class WindbarExtension extends Extension {
         this._rebuildProtocols();
 
         this._firewallItem = new PopupMenu.PopupSwitchMenuItem('Брандмауэр', false);
-        this._firewallItem.connect('toggled', item => this._setFirewall(item.state));
+        this._firewallItem.connect('toggled', item => {
+            if (this._firewallSyncing || this._destroyed)
+                return;
+            this._setFirewall(item.state);
+        });
         this._button.menu.addMenuItem(this._firewallItem);
 
         this._rotateItem = new PopupMenu.PopupMenuItem('Сменить IP');
@@ -205,98 +273,168 @@ export default class WindbarExtension extends Extension {
     }
 
     async _refresh() {
-        if (!this._statusItem)
+        if (this._destroyed || !this._statusItem)
             return;
 
         if (!this._installed) {
             this._status = null;
-            this._statusItem.label.text = 'windscribe-cli не найден';
+            this._showError('windscribe-cli не найден');
             this._toggleItem.label.text = 'Подключить';
+            this._rotateItem.visible = false;
+            this._pinItem.visible = false;
+            this._loginItem.visible = false;
+            this._icon.gicon = this._disconnectedIcon;
             return;
         }
 
         try {
             const result = await this._cli.run(['status']);
+            if (this._destroyed)
+                return;
             this._status = parseStatus(result.stdout);
             this._renderStatus();
         } catch (error) {
-            this._statusItem.label.text = `Windscribe: ${this._shortError(error)}`;
+            if (this._destroyed || !this._statusItem)
+                return;
+            this._showError(`Windscribe: ${this._shortError(error)}`);
         }
     }
 
     async _loadLocations() {
-        try {
-            const locations = await this._cli.run(['locations']);
-            const parsed = parseLocations(locations.stdout);
-            this._locations = parsed.locations.slice(0, MAX_LOCATIONS);
-            this._best = parsed.best;
-        } catch (error) {
-            this._locations = [];
-            this._best = null;
-        }
+        if (this._destroyed || this._loadingLocations)
+            return;
 
+        this._loadingLocations = true;
         try {
-            const favorites = await this._cli.run(['locations', 'fav']);
-            this._favorites = parseLocations(favorites.stdout).locations;
-        } catch (error) {
-            this._favorites = [];
-        }
+            let locationsOk = false;
+            try {
+                const locations = await this._cli.run(['locations']);
+                if (this._destroyed)
+                    return;
+                const parsed = parseLocations(locations.stdout);
+                this._locations = parsed.locations;
+                this._best = parsed.best;
+                locationsOk = true;
+            } catch (error) {
+                if (this._destroyed)
+                    return;
+                locationsOk = false;
+            }
 
-        this._locationsLoaded = true;
-        this._rebuildLocations();
-        this._rebuildFavorites();
+            let favoritesOk = false;
+            if (locationsOk) {
+                try {
+                    const favorites = await this._cli.run(['locations', 'fav']);
+                    if (this._destroyed)
+                        return;
+                    this._favorites = parseLocations(favorites.stdout).locations;
+                    favoritesOk = true;
+                } catch (error) {
+                    if (this._destroyed)
+                        return;
+                }
+            }
+
+            if (this._destroyed)
+                return;
+            this._locationsLoaded = locationsOk && favoritesOk;
+            if (locationsOk) {
+                this._rebuildLocations();
+            } else {
+                this._locations = [];
+                this._best = null;
+                this._favorites = [];
+                this._rebuildLocations();
+                this._rebuildFavorites();
+                this._showError('Не удалось загрузить локации');
+            }
+        } finally {
+            this._loadingLocations = false;
+        }
     }
 
     async _toggle() {
+        if (this._destroyed || shouldBlockConnect(this._busy))
+            return;
+
+        this._busy = true;
+        const wasConnected = this._status?.connected === true;
+        let notify = false;
         this._toggleItem.reactive = false;
-        this._toggleItem.label.text = 'Выполняется…';
+        this._toggleItem.label.text = toggleLabel(this._status, true);
         this._beginConnectionChange();
 
         try {
-            if (this._status?.connected)
+            if (wasConnected) {
                 await this._cli.run(['disconnect']);
-            else {
+            } else {
                 await this._connectCommand('best');
-                await this._refresh();
-                if (this._status?.connected)
-                    Main.notify('Windbar', 'Подключение выполнено, можно выпить пивка');
-                return;
+                notify = true;
             }
         } catch (error) {
-            this._statusItem.label.text = `Ошибка: ${this._shortError(error)}`;
+            if (!this._destroyed)
+                this._showError(`Ошибка: ${this._shortError(error)}`);
         } finally {
-            this._toggleItem.reactive = true;
-            await this._refresh();
+            this._busy = false;
         }
+
+        if (this._destroyed)
+            return;
+        this._toggleItem.reactive = true;
+        await this._refresh();
+        if (!this._destroyed && shouldNotifyConnected({busy: this._busy, succeeded: notify, status: this._status}))
+            Main.notify('Windbar', 'Подключение выполнено, можно выпить пивка');
     }
 
     async _connect(target) {
+        if (this._destroyed)
+            return;
+
+        if (shouldBlockConnect(this._busy)) {
+            this._showNotice('Подключение уже выполняется…');
+            return;
+        }
+
+        this._busy = true;
+        let succeeded = false;
         this._beginConnectionChange();
         try {
             await this._connectCommand(target);
-            await this._refresh();
-            if (this._status?.connected)
-                Main.notify('Windbar', 'Подключение выполнено, можно выпить пивка');
-            return;
+            succeeded = true;
         } catch (error) {
-            this._statusItem.label.text = `Ошибка: ${this._shortError(error)}`;
+            if (!this._destroyed)
+                this._showError(`Ошибка: ${this._shortError(error)}`);
+        } finally {
+            this._busy = false;
         }
+
+        if (this._destroyed)
+            return;
         await this._refresh();
+        if (!this._destroyed && shouldNotifyConnected({busy: false, succeeded, status: this._status}))
+            Main.notify('Windbar', 'Подключение выполнено, можно выпить пивка');
     }
 
     _connectCommand(target) {
-        const args = ['connect', target];
-        if (this._protocol !== 'auto')
-            args.push(this._protocol);
-        return this._cli.run(args);
+        return this._cli.run(connectArgs(this._protocol, target), CONNECT_TIMEOUT_SECONDS);
     }
 
     async _setFirewall(on) {
+        if (this._destroyed)
+            return;
+
+        this._firewallPending += 1;
         try {
             await this._cli.run(['firewall', on ? 'on' : 'off']);
         } catch (error) {
-            this._statusItem.label.text = `Ошибка: ${this._shortError(error)}`;
+            if (!this._destroyed)
+                this._showError(`Ошибка: ${this._shortError(error)}`);
+        } finally {
+            this._firewallPending = Math.max(0, this._firewallPending - 1);
         }
+
+        if (this._destroyed)
+            return;
         await this._refresh();
     }
 
@@ -309,22 +447,42 @@ export default class WindbarExtension extends Extension {
     }
 
     async _runAction(args, busyText) {
-        this._statusItem.label.text = busyText;
+        if (this._destroyed || !this._statusItem)
+            return;
+
+        if (shouldBlockConnect(this._busy)) {
+            this._showNotice('Дождитесь завершения операции…');
+            return;
+        }
+
+        this._busy = true;
+        this._setStatusText(busyText);
         try {
             await this._cli.run(args);
         } catch (error) {
-            this._statusItem.label.text = `Ошибка: ${this._shortError(error)}`;
+            if (!this._destroyed && this._statusItem)
+                this._showError(`Ошибка: ${this._shortError(error)}`);
+        } finally {
+            this._busy = false;
         }
+
+        if (this._destroyed)
+            return;
         await this._refresh();
     }
 
     _copyLoginCommand() {
+        if (this._destroyed || !this._statusItem)
+            return;
         const clipboard = St.Clipboard.get_default();
         clipboard.set_text(St.ClipboardType.CLIPBOARD, 'windscribe-cli login');
-        this._statusItem.label.text = 'Команда входа скопирована в буфер обмена';
+        this._showNotice('Команда входа скопирована в буфер обмена');
     }
 
     _rebuildProtocols() {
+        if (this._destroyed || !this._protocolItem)
+            return;
+
         this._protocolItem.menu.removeAll();
         for (const [key, label] of PROTOCOLS) {
             const item = new PopupMenu.PopupMenuItem(label);
@@ -332,14 +490,20 @@ export default class WindbarExtension extends Extension {
                 ? PopupMenu.Ornament.DOT
                 : PopupMenu.Ornament.NONE);
             item.connect('activate', () => {
+                if (this._destroyed)
+                    return;
                 this._protocol = key;
                 this._rebuildProtocols();
+                this._settings.set_string('default-protocol', key);
             });
             this._protocolItem.menu.addMenuItem(item);
         }
     }
 
     _rebuildLocations() {
+        if (this._destroyed || !this._locationsItem)
+            return;
+
         this._locationsItem.menu.removeAll();
 
         if (this._best) {
@@ -352,19 +516,11 @@ export default class WindbarExtension extends Extension {
             return;
         }
 
-        const byRegion = new Map();
-        for (const location of this._locations) {
-            const region = location.region || 'Другое';
-            if (!byRegion.has(region))
-                byRegion.set(region, []);
-            byRegion.get(region).push(location);
-        }
-
-        for (const region of [...byRegion.keys()].sort()) {
+        for (const [region, regionLocations] of groupLocationsByRegion(this._locations)) {
             const regionItem = new PopupMenu.PopupMenuItem(region, {reactive: false});
             this._locationsItem.menu.addMenuItem(regionItem);
 
-            for (const location of byRegion.get(region))
+            for (const location of regionLocations)
                 this._locationsItem.menu.addMenuItem(this._createLocationItem(location));
         }
     }
@@ -374,9 +530,7 @@ export default class WindbarExtension extends Extension {
         item.connect('activate', () => this._connect(location.target));
 
         const label = new St.Label({
-            text: location.city
-                ? `${location.city} — ${location.nickname}`
-                : location.nickname,
+            text: formatLocationLabel(location),
             x_expand: true,
         });
         item.add_child(label);
@@ -386,11 +540,13 @@ export default class WindbarExtension extends Extension {
             reactive: true,
         });
         const updateStar = () => {
-            starIcon.icon_name = this._favoriteLocations.has(location.full)
-                ? 'starred-symbolic'
-                : 'non-starred-symbolic';
+            const starred = this._favoriteLocations.has(location.full) ||
+                this._favoriteLocations.has(favoriteKey(location));
+            starIcon.icon_name = starred ? 'starred-symbolic' : 'non-starred-symbolic';
         };
         starIcon.connect('button-release-event', (actor, event) => {
+            if (this._destroyed)
+                return Clutter.EVENT_STOP;
             if (event.get_button() !== Clutter.BUTTON_PRIMARY)
                 return Clutter.EVENT_PROPAGATE;
             this._toggleFavorite(location);
@@ -404,21 +560,31 @@ export default class WindbarExtension extends Extension {
     }
 
     _rebuildFavorites() {
+        if (this._destroyed || !this._favoritesItem)
+            return;
+
         this._favoritesItem.menu.removeAll();
 
-        const favorites = new Map(this._favorites.map(location => [location.full, location]));
-        for (const location of this._locations) {
-            if (this._favoriteLocations.has(location.full))
-                favorites.set(location.full, location);
-        }
+        const local = localFavoriteLocations(this._locations, this._favoriteLocations);
 
-        if (favorites.size === 0) {
+        if (local.length === 0) {
             this._favoritesItem.menu.addAction('Нет избранного', () => {});
-            return;
+        } else {
+            for (const location of local) {
+                this._favoritesItem.menu.addAction(
+                    location.full || location.nickname,
+                    () => this._connect(location.target),
+                );
+            }
         }
 
-        for (const location of favorites.values()) {
-            this._favoritesItem.menu.addAction(
+        if (!this._accountFavoritesItem)
+            return;
+        this._accountFavoritesItem.menu.removeAll();
+        const account = accountFavoriteLocations(this._favorites, this._favoriteLocations);
+        this._accountFavoritesItem.visible = account.length > 0;
+        for (const location of account) {
+            this._accountFavoritesItem.menu.addAction(
                 location.full || location.nickname,
                 () => this._connect(location.target),
             );
@@ -426,10 +592,17 @@ export default class WindbarExtension extends Extension {
     }
 
     _toggleFavorite(location) {
-        if (this._favoriteLocations.has(location.full))
-            this._favoriteLocations.delete(location.full);
-        else
-            this._favoriteLocations.add(location.full);
+        if (this._destroyed || !this._settings)
+            return;
+
+        const keys = [location.full, favoriteKey(location)];
+        const starred = keys.some(key => this._favoriteLocations.has(key));
+        if (starred) {
+            for (const key of keys)
+                this._favoriteLocations.delete(key);
+        } else {
+            this._favoriteLocations.add(favoriteKey(location));
+        }
 
         this._settings.set_strv('favorite-locations', [...this._favoriteLocations]);
         this._rebuildFavorites();
@@ -437,34 +610,59 @@ export default class WindbarExtension extends Extension {
 
     _renderStatus() {
         const status = this._status;
-        if (!status)
+        if (!status || this._destroyed || !this._statusItem)
             return;
 
-        const parts = [];
-        if (status.connected)
-            parts.push(`Подключено: ${status.location || '…'}`);
-        else
-            parts.push('Отключено');
-        if (status.protocol)
-            parts.push(status.protocol);
-        if (status.connected && status.ip)
-            parts.push(`IP ${status.ip}`);
-        if (!status.loggedIn)
-            parts.push('не выполнен вход');
+        if (!shouldShowError(this._errorUntil, GLib.get_monotonic_time())) {
+            this._errorUntil = 0;
+            this._statusItem.label.text = statusSummary(status);
+        }
 
-        this._statusItem.label.text = parts.join('  ·  ');
-        this._toggleItem.label.text = status.connected ? 'Отключить' : 'Подключить';
-        this._firewallItem.setToggleState(status.firewallOn);
-        this._rotateItem.visible = status.connected;
-        this._pinItem.visible = status.connected;
-        this._loginItem.visible = !status.loggedIn;
-        this._icon.gicon = status.connected
+        this._updateStatusWidgets(status);
+    }
+
+    _updateStatusWidgets(status) {
+        if (!this._busy)
+            this._toggleItem.label.text = toggleLabel(status);
+        if (shouldApplyFirewall(status, this._firewallItem.state, this._firewallPending)) {
+            this._firewallSyncing = true;
+            try {
+                this._firewallItem.setToggleState(status.firewallOn);
+            } finally {
+                this._firewallSyncing = false;
+            }
+        }
+        this._rotateItem.visible = shouldShowRotate(status);
+        this._pinItem.visible = shouldShowRotate(status);
+        this._loginItem.visible = shouldShowLogin(status);
+        this._icon.gicon = iconKind(status) === 'connected'
             ? this._connectedIcon
             : this._disconnectedIcon;
     }
 
+    _setStatusText(message) {
+        if (this._destroyed || !this._statusItem)
+            return;
+        this._errorUntil = 0;
+        this._statusItem.label.text = message;
+    }
+
+    _showNotice(message) {
+        if (this._destroyed || !this._statusItem)
+            return;
+        if (shouldShowError(this._errorUntil, GLib.get_monotonic_time()))
+            return;
+        this._statusItem.label.text = message;
+    }
+
+    _showError(message) {
+        if (this._destroyed || !this._statusItem)
+            return;
+        this._statusItem.label.text = message;
+        this._errorUntil = GLib.get_monotonic_time() + ERROR_VISIBLE_MS * 1000;
+    }
+
     _shortError(error) {
-        return String(error.message || error).split('\n').filter(Boolean).pop() ||
-            'неизвестная ошибка';
+        return shortError(error);
     }
 }

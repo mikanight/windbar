@@ -9,7 +9,39 @@ permissions:
   contents: write
 
 jobs:
+  test:
+    runs-on: ubuntu-latest
+    steps:
+      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
+
+      - name: Install gjs and glib
+        run: |
+          sudo apt-get update
+          sudo apt-get install -y gjs libglib2.0-bin
+
+      - name: Parser self-test
+        run: gjs -m parser.js --self-test
+
+      - name: Parser tests
+        run: gjs -m parser-test.js
+
+      - name: IP masking tests
+        run: gjs -m mask-test.js
+
+      - name: Source audit
+        run: gjs -m sources-test.js
+
+      - name: CLI resilience tests
+        run: gjs -m cli-test.js
+
+      - name: UI model tests
+        run: gjs -m ui-model-test.js
+
+      - name: Check schema
+        run: glib-compile-schemas --strict --dry-run schemas
+
   release:
+    needs: test
     runs-on: ubuntu-latest
     steps:
       - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
@@ -22,9 +54,13 @@ jobs:
             prefs.js \
             cli.js \
             parser.js \
+            constants.js \
+            ui-model.js \
             windbar-connected.svg \
             windbar-disconnected.svg \
-            schemas/
+            stylesheet.css \
+            schemas/ \
+            LICENSE
 
       - name: Upload release
         uses: softprops/action-gh-release@efb35369e0ad2afab669f228072c1b0d510eae64 # v3.0.3
