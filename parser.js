@@ -20,7 +20,9 @@ function findValue(lines, labels) {
 }
 
 function isOn(value) {
-    return /вкл|on|enabled/i.test(value) && !/выкл|off|disabled/i.test(value);
+    const text = String(value ?? '').trim();
+    return /^(?:вкл\.?|включ[её]н[аоы]?|on|enabled|включ[её]н\b)/i.test(text) ||
+        (/вкл|on|enabled/i.test(text) && !/выкл|off|disabled/i.test(text));
 }
 
 export function parseStatus(output) {
@@ -54,7 +56,7 @@ export function parseStatus(output) {
         'Публичный IP:',
         'Public IP:',
         'IP:',
-    ]).replace(/\s*\((?:VPN|public)\)\s*$/i, '').trim();
+    ]).replace(/\s*\((?:VPN|public|публичный)\)\s*$/i, '').trim();
 
     return {
         connected,
@@ -69,8 +71,8 @@ export function parseStatus(output) {
     };
 }
 
-const CONNECTED_VALUE = /^(?:\*?\s*)?(?:подключено|connected)(?:\s+to\s+.+|\s*:.*|\s*[,\u2013\u2014-].*|\s*\(.*|\s*)$/i;
-const LOCATION_PREFIX = /^(?:\*?\s*)?(?:подключено|connected)(?:\s+to)?\s*[:,\u2013\u2014-]*\s*/i;
+const CONNECTED_VALUE = /^(?:\*?\s*)?(?:подключено|connected)(?:\s+to\s+.+|(?:\s+(?:near|to)\s+.+)|\s*:.*|\s*[,\u2013\u2014-].*|\s*\(.*|\s*)$/i;
+const LOCATION_PREFIX = /^(?:\*?\s*)?(?:подключено|connected)(?:\s+to|\s+near)?\s*[:,\u2013\u2014-]*\s*(?:near\s+)?/i;
 const FLAG_VALUE = /^(?:pro|disabled|отключено|отключена|недоступно|недоступна)$/i;
 
 const BEST_LOCATION = /^(?:best location|лучшая локация)(?:\s*[-–:]\s*.*)?$/i;

@@ -320,9 +320,19 @@ test('sources: избранное перестраивается и при ус�
 
 test('sources: README описывает установку и privacy', () => {
     const text = readText('README.md');
-    for (const section of ['## Installation', '## Privacy', 'gnome-extensions pack'])
+    for (const section of ['## Установка', '## Конфиденциальность', 'gnome-extensions pack'])
         check(text.includes(section), `README misses ${section}`);
     check(text.includes('IP скрыт'), 'README mentions masking');
+    check(text.includes('README.en.md'), 'README links the English version');
+});
+
+test('sources: обе версии README согласованы', () => {
+    const ru = readText('README.md');
+    const en = readText('README.en.md');
+    check(en.includes('README.md'), 'English README links back to Russian');
+    for (const snippet of ['windbar@mikanight.shell-extension.zip', 'gnome-extensions prefs windbar@mikanight'])
+        check(ru.includes(snippet) && en.includes(snippet), `same command in both READMEs: ${snippet}`);
+    check(ru.includes('2.25.8') && en.includes('2.25.8'), 'both mention tested CLI version');
 });
 
 test('sources: PROTOCOLS определён только в constants.js', () => {

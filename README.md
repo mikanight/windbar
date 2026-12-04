@@ -1,73 +1,79 @@
 # Windbar
 
-[![Latest release](https://img.shields.io/github/v/release/mikanight/windbar?display_name=tag&logo=github)](https://github.com/mikanight/windbar/releases)
+[![Последний релиз](https://img.shields.io/github/v/release/mikanight/windbar?display_name=tag&logo=github)](https://github.com/mikanight/windbar/releases)
 [![GNOME Shell 50 | 51](https://img.shields.io/badge/GNOME%20Shell-50%20%7C%2051-4A86CF?logo=gnome&logoColor=white)](metadata.json)
-[![License: GPL-3.0-or-later](https://img.shields.io/badge/license-GPL--3.0--or--later-blue.svg)](LICENSE)
-[![GitHub stars](https://img.shields.io/github/stars/mikanight/windbar?style=social)](https://github.com/mikanight/windbar/stargazers)
+[![Лицензия: GPL-3.0-or-later](https://img.shields.io/badge/license-GPL--3.0--or--later-blue.svg)](LICENSE)
+[![Звёзды GitHub](https://img.shields.io/github/stars/mikanight/windbar?style=social)](https://github.com/mikanight/windbar/stargazers)
 
 ![Windbar](screenshot.png)
 
-Windbar is a GNOME Shell extension for controlling Windscribe from the desktop
-panel through `windscribe-cli`.
+**Русский** · [English](README.en.md)
 
-It provides a quick way to check the VPN state and perform common actions
-without opening the Windscribe application or a terminal. Windbar is an
-independent project and is not affiliated with Windscribe.
+Windbar — расширение GNOME Shell для управления Windscribe из панели рабочего
+стола через `windscribe-cli`.
 
-## Features
+Оно позволяет быстро проверить состояние VPN и выполнить основные действия, не
+открывая приложение Windscribe и не заходя в терминал. Windbar — независимый
+проект, не связанный с Windscribe.
 
-- monochrome shield icon in the panel: filled when connected, outlined when
-  disconnected;
-- current connection state, location, protocol and VPN IP;
-- connect to the best location and disconnect;
-- desktop notification when the connection is established;
-- locations grouped under region headers, with the best location on top;
-- favorite locations toggled with a star directly in the locations menu;
-- Windscribe account favorites in a separate submenu;
-- firewall on/off control;
-- protocol selection: Auto, WireGuard, OpenVPN UDP/TCP, Stealth and WStunnel;
-- IP rotation and current IP pinning when supported by the account;
-- clear states for a missing CLI or an unauthenticated account;
-- error messages that stay visible for a few seconds instead of being
-  overwritten by the next status poll;
-- copy the login command to the clipboard;
-- configurable refresh interval, default protocol and panel position;
-- serialized CLI calls with a timeout, retry handling for a busy Windscribe CLI
-  and a tight panel button that ignores the theme's horizontal padding.
+## Возможности
 
-## Requirements
+- монохромная иконка щита в панели: залитая при подключении, контурная при
+  отключении;
+- текущее состояние подключения, локация, протокол и VPN IP;
+- подключение к лучшей локации и отключение;
+- уведомление на рабочем столе после установки соединения;
+- локации, сгруппированные по регионам, с лучшей локацией сверху;
+- избранные локации, отмечаемые звездой прямо в списке локаций;
+- избранное аккаунта Windscribe отдельным подменю;
+- включение и выключение брандмауэра;
+- выбор протокола: Auto, WireGuard, OpenVPN UDP/TCP, Stealth и WStunnel;
+- смена IP и закрепление текущего IP, если это поддерживает аккаунт;
+- понятные состояния, когда CLI не установлен или в аккаунт не выполнен вход;
+- сообщения об ошибках держатся на экране несколько секунд и не стираются
+  следующим опросом статуса;
+- копирование команды входа в буфер обмена;
+- настройка интервала обновления, протокола по умолчанию и позиции панели;
+- последовательные вызовы CLI с таймаутом, повторами при занятом Windscribe CLI
+  и компактной кнопкой панели без отступов темы.
 
-- GNOME Shell 50 or 51;
-- `windscribe-cli` installed and available in `PATH`;
-- a completed `windscribe-cli login`.
+## Требования
 
-GJS and GLib/Gio come with GNOME Shell; the extension has no third-party
-runtime dependencies.
+- GNOME Shell 50 или 51;
+- установленный `windscribe-cli`, доступный в `PATH`;
+- выполненный `windscribe-cli login`.
 
-## Installation
+Проверено с `windscribe-cli` 2.24.12 и 2.25.8. Поддерживаются оба формата
+вывода: старые метки `Состояние подключения:` / `Connection state:` и таблица
+`Login:` / `Connection:` / `IP:` с выравниванием, появившаяся в 2.25.7.
 
-Install and authenticate Windscribe CLI according to its documentation first:
+GJS и GLib/Gio входят в GNOME Shell; сторонних зависимостей времени выполнения
+у расширения нет.
+
+## Установка
+
+Сначала установите и авторизуйте Windscribe CLI по его документации:
 
 ```bash
 windscribe-cli login
 ```
 
-### From a release
+### Из релиза
 
-Download the latest `windbar@mikanight.shell-extension.zip` from the
-[Releases](https://github.com/mikanight/windbar/releases) page and install it
-without repackaging:
+Скачайте последний `windbar@mikanight.shell-extension.zip` со страницы
+[Releases](https://github.com/mikanight/windbar/releases) и установите без
+пересборки:
 
 ```bash
 gnome-extensions install --force windbar@mikanight.shell-extension.zip
 gnome-extensions enable windbar@mikanight
 ```
 
-Releases are built automatically by GitHub Actions every time a tag is pushed.
+Релизы собираются автоматически через GitHub Actions при каждом пуше тега.
 
-### Build from source
+### Сборка из исходников
 
-Clone and package Windbar:
+Склонируйте и упакуйте Windbar:
 
 ```bash
 git clone https://github.com/mikanight/windbar.git
@@ -87,117 +93,117 @@ gnome-extensions install --force /tmp/windbar@mikanight.shell-extension.zip
 gnome-extensions enable windbar@mikanight
 ```
 
-If GNOME does not discover the extension immediately on Wayland, log out and
-back in once. The `schemas/` directory is compiled automatically during
-installation.
+Если GNOME в Wayland не видит расширение сразу, один раз выйдите из сессии и
+войдите снова. Каталог `schemas/` компилируется автоматически при установке.
 
-## Configuration
+## Настройка
 
-Open the preferences window with:
+Открыть окно настроек:
 
 ```bash
 gnome-extensions prefs windbar@mikanight
 ```
 
-Available settings:
+Доступные параметры:
 
-- default connection protocol;
-- status refresh interval from 5 to 3600 seconds;
-- panel position: left, center (next to the clock) or right.
+- протокол подключения по умолчанию;
+- интервал обновления статуса от 5 до 3600 секунд;
+- позиция в панели: слева, по центру (рядом с часами) или справа.
 
-## Notes
+## Замечания
 
-When the Windscribe GUI client is running, `windscribe-cli locations` may hand
-the request to the GUI and return no location list. In that case, close the GUI
-client or use the CLI-only setup.
+Когда запущено графическое приложение Windscribe, `windscribe-cli locations`
+может передать запрос приложению и не вернуть список локаций. В этом случае
+закройте приложение или используйте только CLI.
 
-IP rotation and IP pinning require an active connection and a Windscribe plan
-that supports those operations. Only one action runs at a time: pressing
-"Сменить IP" while another operation is in progress shows a hint instead of
-queuing a second rotation.
+Смена IP и закрепление IP требуют активного подключения и тарифа Windscribe,
+который поддерживает эти операции. Одновременно выполняется одно действие:
+нажатие «Сменить IP» во время другой операции показывает подсказку вместо
+постановки второй смены в очередь.
 
-An empty `windscribe-cli locations fav` result is a normal condition, not an
-error. Windbar accepts the localised empty-list messages of the CLI, so an
-account without favorites still shows the full location list.
+Пустой результат `windscribe-cli locations fav` — нормальное состояние, а не
+ошибка. Windbar распознаёт локализованные сообщения CLI о пустом списке, поэтому
+аккаунт без избранного всё равно показывает полный список локаций.
 
-## Privacy
+## Конфиденциальность
 
-Windbar reads connection details from the locally installed `windscribe-cli`.
-It does not save the VPN IP in GSettings or send it to a Windbar service; the IP
-is shown in the status menu only while connected.
+Windbar читает сведения о подключении у локально установленного
+`windscribe-cli`. Он не сохраняет VPN IP в GSettings и не отправляет его на
+сервисы Windbar; IP показывается в меню статуса только при активном
+подключении.
 
-Every `windscribe-cli` message shown in the menu is filtered before display:
-IPv4 and IPv6 addresses are replaced with `[IP скрыт]`. This covers plain and
-bracketed addresses with ports, IPv4-mapped IPv6, addresses with a `%zone`
-suffix, addresses behind an `IP`/`IPv4`/`IPv6` label, and addresses in CIDR
-notation. For a CIDR the address is masked and the prefix length stays. The
-filter never touches timestamps, MAC-like strings, UUIDs or `host:port` pairs.
+Каждое сообщение `windscribe-cli` в меню проходит фильтр: IPv4- и IPv6-адреса
+заменяются на `[IP скрыт]`. Фильтр охватывает адреса в чистом виде и в скобках с
+портами, IPv4-mapped IPv6, адреса с суффиксом `%zone`, адреса после меток
+`IP`/`IPv4`/`IPv6` и адреса в нотации CIDR. В CIDR скрывается адрес, а длина
+префикса остаётся. Метки времени, строки, похожие на MAC, UUID и пары
+`host:port` фильтр не трогает.
 
-The filter treats the two address families differently. IPv6 addresses are
-validated with `Gio.InetAddress`, so text that merely looks like an address is
-not masked by mistake. IPv4 addresses are matched by pattern, so a four-part
-version number such as `2.25.8.1` is masked like an IPv4 address would be.
-Three-part versions such as `2.25.8` are left alone. Command errors, timeout
-errors and non-UTF-8 errors all pass through the same filter.
+С двумя семействами адресов фильтр работает по-разному. IPv6-адреса
+проверяются через `Gio.InetAddress`, поэтому текст, который лишь похож на адрес,
+не маскируется по ошибке. IPv4-адреса сопоставляются по образцу, поэтому
+четырёхчастный номер версии вроде `2.25.8.1` маскируется так же, как IPv4-адрес.
+Трёхчастные версии вроде `2.25.8` остаются без изменений. Ошибки команд,
+таймауты и ошибки с некорректным UTF-8 проходят через тот же фильтр.
 
-Text is masked as matched, not as parsed, so masking errs on the side of hiding
-a candidate address rather than of surfacing it.
+Маскировка работает по совпадению, а не по разбору текста, поэтому она скорее
+скроет подозрительный адрес, чем покажет его.
 
-The VPN IP is rendered in the status line only while a connection is active.
-Windbar does not store the IP in GSettings, but the last parsed status, which
-may contain an IP, can stay in memory until the extension is disabled and GNOME
-Shell unloads it.
+VPN IP показывается в строке статуса только при активном подключении. Windbar не
+хранит IP в GSettings, но последний разобранный статус, в котором может быть IP,
+остаётся в памяти, пока расширение не выключат и GNOME Shell его не выгрузит.
 
-Favorites are stored as region, city and nickname, not as the full localised
-label, so a language change of the CLI does not lose the star state.
+Избранные локации хранятся как регион, город и псевдоним, а не как полная
+локализованная подпись, поэтому смена языка CLI не теряет отметку звездой.
 
-## Development
+## Разработка
 
-Run the full test suite from the repository root:
+Запустить полный набор тестов из корня репозитория:
 
 ```bash
 ./test.sh
 ```
 
-The suite covers:
+Набор проверяет:
 
-- `parser.js --self-test` and `parser-test.js` — status and location parsing;
-- `mask-test.js` — IP masking, including negative cases and control checks;
-- `sources-test.js` — static audit of packaging, settings writes, CLI commands
-  and lifecycle;
-- `cli-test.js` — queue, timeouts, retries, empty lists and error masking with
-  fake binaries;
-- `ui-model-test.js` — pure UI decisions extracted into `ui-model.js`;
-- `test-live.js` — live CLI smoke test, skipped without `windscribe-cli`;
-- schema check — `glib-compile-schemas --strict --dry-run schemas`.
+- `parser.js --self-test` и `parser-test.js` — разбор статуса и локаций;
+- `mask-test.js` — маскировку IP, включая негативные случаи и контрольные
+  проверки;
+- `sources-test.js` — статический аудит упаковки, записи настроек, команд CLI и
+  жизненного цикла;
+- `cli-test.js` — очередь, таймауты, повторы, пустые списки и маскировку ошибок
+  на подставных исполняемых файлах;
+- `ui-model-test.js` — чистые решения интерфейса, вынесенные в `ui-model.js`;
+- `test-live.js` — живой дымовой тест CLI, пропускается без `windscribe-cli`;
+- проверку схемы — `glib-compile-schemas --strict --dry-run schemas`.
 
-Everything except the live CLI smoke test runs without a Windscribe account and
-without network access. Tests fail loudly when a check does not find what it
-expects; passing counts are never trusted blindly.
+Всё, кроме живого дымового теста CLI, работает без аккаунта Windscribe и без
+сети. Тесты падают, если проверка не находит ожидаемого; доверять одним счётчикам
+прошедших тестов нельзя.
 
-The live test requires an installed, authenticated, usable `windscribe-cli`.
+Живому тесту нужен установленный, авторизованный и рабочий `windscribe-cli`.
 
-## Releases
+## Релизы
 
-Releases are built and attached automatically by GitHub Actions when a tag is
-pushed. To publish a new release:
+Релизы собираются и прикладываются автоматически через GitHub Actions при пуше
+тега. Чтобы выпустить новый релиз:
 
 ```bash
 git tag -a 1.0.0 -m "Release 1.0.0"
 git push origin 1.0.0
 ```
 
-## Contributing
+## Участие
 
-Issues and pull requests are very welcome. Bug reports, compatibility fixes,
-UI improvements and support for additional GNOME Shell versions are especially
-useful.
+Issues и pull requests приветствуются. Особенно полезны отчёты об ошибках,
+исправления совместимости, улучшения интерфейса и поддержка новых версий
+GNOME Shell.
 
-For bug reports, include the GNOME Shell version, `windscribe-cli` version and
-relevant logs. Do not include account credentials, tokens or private network
-information.
+В отчёт об ошибке включите версию GNOME Shell, версию `windscribe-cli` и
+подходящие логи. Не прикладывайте данные аккаунта, токены и сведения о приватной
+сети.
 
-## License
+## Лицензия
 
-Windbar is distributed under the GNU General Public License version 3 or later
-(GPL-3.0-or-later). See [LICENSE](LICENSE).
+Windbar распространяется по GNU General Public License версии 3 или новее
+(GPL-3.0-or-later). См. [LICENSE](LICENSE).

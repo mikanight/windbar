@@ -2,7 +2,7 @@
     "uuid": "windbar@mikanight",
     "name": "Windbar",
     "description": "Control Windscribe from the GNOME Shell panel",
-    "version": 4,
+    "version": 5,
     "shell-version": ["50", "51"],
     "url": "https://github.com/mikanight/windbar",
     "settings-schema": "org.gnome.shell.extensions.windbar"

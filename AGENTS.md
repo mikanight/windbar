@@ -21,6 +21,8 @@ dependencies. It is independent of the official Windscribe GUI.
 
 - `extension.js` — panel indicator, menu, status polling, actions and settings.
 - `cli.js` — serialized `Gio.Subprocess` calls, timeout and busy-command retries.
+- Both `windscribe-cli` output formats are supported: 2.24.x labels and the
+  padded `Login:` / `Connection:` / `IP:` table since 2.25.7.
 - `parser.js` — Russian/English status and location parsing, with self-tests.
 - `ui-model.js` — pure UI decisions and interval bounds, free of shell imports.
 - `constants.js` — protocol keys and panel-position keys with their labels.

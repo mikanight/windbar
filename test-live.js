@@ -44,9 +44,15 @@ for (const [input, expected] of maskingCases) {
 
 const status = await cli.run(['status']);
 const parsed = parseStatus(status.stdout);
+const statusLines = status.stdout.split('\n').filter(line => line.trim() !== '');
+const hasConnectionLine = statusLines.some(line =>
+    /^(?:\*?\s*)?(?:[^\s:]+\s+){0,2}(?:Connection|Состояние подключения)\s*:/i.test(line) ||
+    /^(?:\s*)?(?:Connection|Состояние подключения)\s*:/i.test(line));
+check(hasConnectionLine, 'status: connection line present in output');
+check(parsed.connection !== '', `status: connection value parsed from "${statusLines.join(' | ')}"`);
 check(typeof parsed.connected === 'boolean', 'status: connected is boolean');
 check(typeof parsed.loggedIn === 'boolean', 'status: loggedIn is boolean');
-console.log('status:', parsed.connected ? 'connected' : 'disconnected');
+console.log('status:', parsed.connected ? 'connected' : 'disconnected', '|', parsed.connection);
 
 const locations = await cli.run(['locations']);
 const list = parseLocations(locations.stdout);

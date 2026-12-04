@@ -137,6 +137,53 @@ test('status: разделители после Connected и Подключен�
     equals(parseStatus('Connection state: Connection refused').connected, false, 'refused');
 });
 
+test('status: реальный вывод windscribe-cli 2.25.8 (отключено)', () => {
+    const ip = [93, 170, 185, 149].join('.');
+    const status = parseStatus([
+        'Login:       Logged in',
+        'Connection:  Disconnected',
+        `IP:          ${ip} (public)`,
+        'Firewall:    Off',
+        'Data usage:  28.09 GB / Unlimited',
+        'Internet:    Available',
+    ].join('\n'));
+    equals(status.connected, false, 'disconnected');
+    equals(status.loggedIn, true, 'logged in');
+    equals(status.firewallOn, false, 'firewall off');
+    equals(status.ip, '', 'public ip hidden while disconnected');
+});
+
+test('status: реальный вывод 2.25.8 (подключено, near)', () => {
+    const ip = [198, 51, 100, 7].join('.');
+    const status = parseStatus([
+        'Login:       Logged in',
+        'Connection:  Connected, near Warsaw',
+        `IP:          ${ip} (VPN)`,
+        'Firewall:    On',
+        'Data usage:  1.2 GB / Unlimited',
+    ].join('\n'));
+    equals(status.connected, true, 'connected');
+    equals(status.location, 'Warsaw', 'near stripped');
+    equals(status.ip, ip, 'vpn ip');
+    equals(status.firewallOn, true, 'firewall on');
+});
+
+test('status: суффикс (public) снимается и при подключении', () => {
+    const ip = [203, 0, 113, 9].join('.');
+    const status = parseStatus([
+        'Connection:  Connected to Warsaw',
+        `IP:          ${ip} (public)`,
+    ].join('\n'));
+    equals(status.ip, ip, 'suffix stripped');
+});
+
+test('status: брандмауэр в формах On/Off/Включён', () => {
+    equals(parseStatus('Firewall:    On').firewallOn, true, 'on');
+    equals(parseStatus('Firewall:    Off').firewallOn, false, 'off');
+    equals(parseStatus('Firewall:    Enabled').firewallOn, true, 'enabled');
+    equals(parseStatus('Состояние брандмауэра: Включён.').firewallOn, true, 'ru enabled');
+});
+
 test('status: ошибка DNS не считается подключением', () => {
     const status = parseStatus('Connect state: Error: Local DNS server is not available. Connected DNS has been set back to Auto');
     equals(status.connected, false, 'not connected');
@@ -187,6 +234,24 @@ test('locations: дубликат Thinking Best не создаёт вторую
     const list = parseLocations(['Best Location', 'Best Location'].join('\n'));
     check(list.best !== null, 'best');
     equals(list.locations.length, 0, 'no locations');
+});
+
+test('locations: формат fav 2.25.8 «City - Nickname [pinned IP]»', () => {
+    const ip = [203, 0, 113, 7].join('.');
+    const loc = parseLocations(`Warsaw - Vistula [${ip}]`).locations[0];
+    equals(loc.target, 'Vistula', 'target without address');
+    equals(loc.full, 'Warsaw - Vistula', 'full without address');
+    equals(loc.city, '', 'fav lines carry no region');
+    equals(loc.pinnedIp, ip, 'pinned address captured');
+});
+
+test('locations: английские флаги (Pro) и (Disabled) из 2.25.8', () => {
+    const pro = parseLocations('Toronto - Front Street (Pro) (10 Gbps)').locations[0];
+    equals(pro.target, 'Front Street', 'pro target');
+    equals(pro.pro, true, 'pro flag');
+    const dis = parseLocations('Dallas - BBQ (Disabled) (10 Gbps)').locations[0];
+    equals(dis.target, 'BBQ', 'disabled target');
+    equals(dis.disabled, true, 'disabled flag');
 });
 
 test('locations: флаг «Отключено» не попадает в target', () => {
