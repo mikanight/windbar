@@ -69,6 +69,20 @@ export function shouldBlockConnect(busy) {
     return busy === true;
 }
 
+export function isLocationAvailable(location) {
+    const value = location ?? {};
+    return value.pro !== true && value.disabled !== true;
+}
+
+export function locationBadge(location) {
+    const value = location ?? {};
+    if (value.pro === true)
+        return 'Pro';
+    if (value.disabled === true)
+        return 'Недоступно';
+    return '';
+}
+
 export function formatLocationLabel(location) {
     if (location.city)
         return `${location.city} — ${location.nickname}`;
@@ -118,4 +132,10 @@ export function localFavoriteLocations(locations, favoriteKeys) {
 
 export function accountFavoriteLocations(favorites, favoriteKeys) {
     return (favorites ?? []).filter(location => !matchesFavorite(location, favoriteKeys));
+}
+
+export function accountOnlyFavorites(favorites, localLocations, favoriteKeys) {
+    const known = new Set((localLocations ?? []).map(location => favoriteKey(location)));
+    return (favorites ?? []).filter(location =>
+        !matchesFavorite(location, favoriteKeys) && !known.has(favoriteKey(location)));
 }

@@ -42,15 +42,10 @@ function maskAddressRun(run) {
 
     const {core, trailing} = splitTrailing(run);
 
-    for (let start = 0; start < core.length; start++) {
-        const candidate = core.slice(start);
-        if (candidate === ':' || !candidate.includes(':'))
-            continue;
-        if (isIpAddress(candidate))
-            return `${core.slice(0, start)}[IP скрыт]${trailing}`;
-    }
+    if (!core.includes(':') || !isIpAddress(core))
+        return run;
 
-    return run;
+    return `[IP скрыт]${trailing}`;
 }
 
 export function maskAddresses(message) {
@@ -77,7 +72,7 @@ export function maskAddresses(message) {
     );
 
     result = result.replace(ADDRESS_RUN, run => maskAddressRun(run));
-    result = result.replace(IPV4_ADDRESS, '[IP скрыт]');
+    result = result.replace(IPV4_ADDRESS, match => isIpAddress(match) ? '[IP скрыт]' : match);
 
     return result;
 }
@@ -93,10 +88,29 @@ export class WindscribeCli {
         this._maxRetries = maxRetries;
         this._queue = Promise.resolve();
         this._cancelled = false;
+        this._timeoutId = 0;
+        this._retryId = 0;
+        this._retryReject = null;
     }
 
     cancel() {
         this._cancelled = true;
+
+        if (this._retryId) {
+            GLib.Source.remove(this._retryId);
+            this._retryId = 0;
+        }
+
+        if (this._retryReject) {
+            const rejectRetry = this._retryReject;
+            this._retryReject = null;
+            rejectRetry(new Error('windscribe-cli queue cancelled'));
+        }
+
+        if (this._timeoutId) {
+            GLib.Source.remove(this._timeoutId);
+            this._timeoutId = 0;
+        }
     }
 
     run(args, timeoutSeconds = COMMAND_TIMEOUT_SECONDS) {
@@ -118,11 +132,18 @@ export class WindscribeCli {
             return this._run(args, timeoutSeconds).catch(error => {
             const busy = /already running/i.test(String(error.message || ''));
             if (busy && retries < this._maxRetries) {
-                return new Promise(resolve => {
-                    GLib.timeout_add(GLib.PRIORITY_DEFAULT, this._retryDelayMs, () => {
-                        resolve(attempt(retries + 1));
-                        return GLib.SOURCE_REMOVE;
-                    });
+                return new Promise((resolve, reject) => {
+                    this._retryReject = reject;
+                    this._retryId = GLib.timeout_add(
+                        GLib.PRIORITY_DEFAULT,
+                        this._retryDelayMs,
+                        () => {
+                            this._retryId = 0;
+                            this._retryReject = null;
+                            resolve(attempt(retries + 1));
+                            return GLib.SOURCE_REMOVE;
+                        },
+                    );
                 });
             }
                 throw error;
@@ -147,11 +168,11 @@ export class WindscribeCli {
 
             let settled = false;
             let timedOut = false;
-            let timeoutId = GLib.timeout_add_seconds(
+            this._timeoutId = GLib.timeout_add_seconds(
                 GLib.PRIORITY_DEFAULT,
                 timeoutSeconds,
                 () => {
-                    timeoutId = 0;
+                    this._timeoutId = 0;
                     if (!settled) {
                         timedOut = true;
                         process.force_exit();
@@ -165,9 +186,9 @@ export class WindscribeCli {
                     return;
 
                 settled = true;
-                if (timeoutId) {
-                    GLib.Source.remove(timeoutId);
-                    timeoutId = 0;
+                if (this._timeoutId) {
+                    GLib.Source.remove(this._timeoutId);
+                    this._timeoutId = 0;
                 }
 
                 try {
@@ -210,9 +231,9 @@ export class WindscribeCli {
         if (args[0] !== 'locations')
             return false;
 
-        const text = output.stdout.trim();
+        const text = (output.stdout || output.stderr).trim();
         if (args[1] === 'fav')
-            return /^(?:нет\s+избранн[а-яё]*|no\s+(?:favorites?|favourites?)\b)/i.test(text);
+            return /^(?:нет\s+(?:избранн|локац)[а-яё]*|no\s+(?:favorites?|favourites?|locations?)\b)/i.test(text);
         if (args[1])
             return false;
 

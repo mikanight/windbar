@@ -1,7 +1,7 @@
 import Gio from 'gi://Gio';
 import GLib from 'gi://GLib';
 
-import {WindscribeCli} from './cli.js';
+import {WindscribeCli, maskAddresses} from './cli.js';
 import {createRunner, withTimeout} from './test-helpers.js';
 
 const runner = createRunner();
@@ -25,6 +25,27 @@ function makeCli(path, options = {}) {
 function readFile(path) {
     const [ok, data] = GLib.file_get_contents(path);
     return ok ? new TextDecoder().decode(data) : '';
+}
+
+function waitFor(condition, label, attempts = 300) {
+    return new Promise((resolve, reject) => {
+        let left = attempts;
+        const tick = () => {
+            if (condition()) {
+                resolve();
+                return;
+            }
+            if (left-- <= 0) {
+                reject(new Error(`${label}: condition not reached`));
+                return;
+            }
+            GLib.timeout_add(GLib.PRIORITY_DEFAULT, 10, () => {
+                tick();
+                return GLib.SOURCE_REMOVE;
+            });
+        };
+        tick();
+    });
 }
 
 const queueLog = `${tmpDir}/queue-order.log`;
@@ -71,6 +92,22 @@ exit 1
 const noLocationsScript = makeScript('no-locations', `
 printf 'No locations available\n'
 exit 3
+`);
+const noLocationsStderrScript = makeScript('no-locations-stderr', `
+printf 'No locations.\\n' >&2
+exit 1
+`);
+const noLocationsFavScript = makeScript('no-locations-fav', `
+printf 'Нет локаций.\\n'
+exit 1
+`);
+const stderrErrorScript = makeScript('stderr-error', `
+printf 'Error: check your network connection\\n' >&2
+exit 2
+`);
+const sleeperScript = makeScript('sleeper', `
+sleep 0.3
+echo "Connection state: Disconnected"
 `);
 const invalidUtf8Script = makeScript('invalid-utf8', `
 printf 'bad \\377\\376 bytes \\n' >&2
@@ -225,6 +262,45 @@ await testAsync('cli: «Нет локаций.» при exit 1 не считае
     check(result.stdout.includes('Нет локаций'), 'stdout preserved');
 });
 
+await testAsync('cli: «Нет локаций.» для избранного при exit 1 резолвится', async () => {
+    const result = await withTimeout(makeCli(noLocationsFavScript).run(['locations', 'fav']), 10, 'no locations fav');
+    equals(result.status, 1, 'status preserved');
+    check(result.stdout.includes('Нет локаций'), 'stdout preserved');
+});
+
+await testAsync('cli: пустой список из stderr (CLI 2.25.7+) резолвится', async () => {
+    const result = await withTimeout(makeCli(noLocationsStderrScript).run(['locations']), 10, 'no locations stderr');
+    equals(result.status, 1, 'status preserved');
+    check(result.stderr.includes('No locations'), 'stderr preserved');
+});
+
+await testAsync('cli: ошибка в stderr при ненулевом коде не теряется', async () => {
+    for (const args of [['locations'], ['locations', 'fav'], ['status']]) {
+        let error = null;
+        try {
+            await withTimeout(makeCli(stderrErrorScript).run(args), 10, `stderr ${args.join(' ')}`);
+        } catch (caught) {
+            error = caught;
+        }
+        check(error !== null, `${args.join(' ')}: must reject`);
+        check(/check your network connection/.test(error.message),
+            `${args.join(' ')}: stderr text lost: ${error.message}`);
+    }
+});
+
+await testAsync('cli: маскировка не портит неадресные строки', () => {
+    const v4 = (...octets) => octets.join('.');
+    const version = (...parts) => parts.join('.');
+
+    equals(maskAddresses(`Module::bad ${v4(203, 0, 113, 42)}`), 'Module::bad [IP скрыт]',
+        'address after double colon');
+    equals(maskAddresses('Module::bad'), 'Module::bad', 'double colon alone');
+    equals(maskAddresses(`build ${version(999, 999, 999, 999)}`),
+        `build ${version(999, 999, 999, 999)}`, 'invalid octets stay');
+    check(maskAddresses(`reach ${v4(203, 0, 113, 42)}`).includes('[IP скрыт]'),
+        'valid address still masked');
+});
+
 await testAsync('cli: очередь сериализует вызовы в порядке запуска', async () => {
     const cli = makeCli(okScript);
     const order = [];
@@ -335,6 +411,42 @@ await testAsync('cli: cancel() во время выполнения отменя
     const results = await withTimeout(Promise.all([first.then(() => 'resolved', () => 'rejected'), second]), 20, 'cancel queue');
     equals(results[0], 'resolved', 'in-flight call completes');
     equals(results[1], 'rejected', 'queued call rejected after cancel');
+});
+
+await testAsync('cli: cancel() снимает таймеры, первый вызов доходит до конца', async () => {
+    const cli = makeCli(sleeperScript);
+    const first = cli.run(['status']);
+
+    await waitFor(() => cli._timeoutId !== 0, 'in-flight timeout registered');
+    check(cli._timeoutId !== 0, 'timeout id tracked while running');
+
+    const second = cli.run(['status']).then(() => 'resolved', () => 'rejected');
+    equals(cli._timeoutId !== 0, true, 'timeout id still tracked while second is queued');
+
+    cli.cancel();
+    equals(cli._timeoutId, 0, 'timeout id cleared by cancel');
+    equals(cli._retryId, 0, 'retry id cleared by cancel');
+
+    const results = await withTimeout(Promise.all([
+        first.then(() => 'resolved', () => 'rejected'),
+        second,
+    ]), 20, 'cancel timers');
+    equals(results, ['resolved', 'rejected'], 'in-flight completes, queued rejects');
+});
+
+await testAsync('cli: cancel() снимает таймер повтора и не подвешивает вызов', async () => {
+    const cli = makeCli(busyAlwaysScript, {maxRetries: 3, retryDelayMs: 5000});
+    const job = cli.run(['status']).then(() => 'resolved', () => 'rejected');
+
+    await waitFor(() => cli._retryId !== 0, 'retry timer scheduled');
+    check(cli._retryId !== 0, 'retry id tracked');
+
+    cli.cancel();
+    equals(cli._retryId, 0, 'retry id cleared by cancel');
+    equals(cli._timeoutId, 0, 'timeout id cleared by cancel');
+
+    const outcome = await withTimeout(job, 10, 'cancel retry');
+    equals(outcome, 'rejected', 'pending retry rejects instead of hanging');
 });
 
 await testAsync('cli: невалидный UTF-8 не бросает исключение без сообщения', async () => {

@@ -83,11 +83,26 @@ test('sources: нет учётных данных и токенов', () => {
 });
 
 test('sources: рабочие модули не логируют в системный журнал', () => {
-    const pattern = /\b(?:log|logError)\s*\(|console\.(?:log|error|warn)\s*\(/;
+    const pattern = /\b(?:log|logError)\s*\(|console\.(?:log|error|warn)\s*\(|\bprint(?:err)?\s*\(/;
     for (const file of ['extension.js', 'cli.js', 'parser.js', 'prefs.js']) {
-        const match = readText(file).match(pattern);
+        const text = readText(file).split('if (readMode(import.meta.url))')[0];
+        const match = text.match(pattern);
         check(match === null, `${file} logs: ${match ? match[0] : ''}`);
     }
+});
+
+test('sources: аудит логирования ловит print и printerr', () => {
+    const audit = readText('sources-test.js');
+    const line = (audit.match(/const pattern = (\/.*\/);/g) || [])
+        .find(candidate => candidate.includes('logError'));
+    check(line !== undefined, 'logging pattern not found in sources-test.js');
+    const loggingPattern = new RegExp(
+        line.replace(/^const pattern = \//, '').replace(/\/;$/, ''),
+    );
+    check(loggingPattern.test('print("x")'), 'audit catches print(');
+    check(loggingPattern.test('printerr("x")'), 'audit catches printerr(');
+    check(loggingPattern.test('console.log("x")'), 'audit catches console.log(');
+    check(!loggingPattern.test('sprint("x")'), 'audit ignores sprint(');
 });
 
 test('sources: в настройки не пишутся IP-адреса', () => {
@@ -167,11 +182,19 @@ test('sources: расширение освобождает ресурсы при
         'this._settingsIds',
         'this._unpatchActivationErrorNotification()',
         'this._button?.destroy()',
+        'this._status = null',
+        'this._locations = []',
+        'this._favorites = []',
+        'this._best = null',
+        'this._favoriteLocations = new Set()',
         'this._cli = null',
         'this._settings = null',
     ]) {
         check(disable.includes(cleanup), `disable() misses ${cleanup}`);
     }
+    check(/GLib\.Source\.remove\(this\._pollId\)/.test(disable), 'disable() removes the polling source');
+    check(/this\._cli\?\.cancel\(\)/.test(disable), 'disable() cancels CLI commands');
+    check(/this\._settings\.disconnect\(id\)/.test(disable), 'disable() disconnects settings handlers');
 });
 
 test('sources: глобальный патч Shell снимается внутри disable()', () => {
@@ -179,6 +202,51 @@ test('sources: глобальный патч Shell снимается внутр
     const disable = text.slice(text.indexOf('    disable()'), text.indexOf('    _patchActivationErrorNotification'));
     check(disable.includes('_unpatchActivationErrorNotification()'), 'unpatch called in disable()');
     check(text.includes("typeof proto._onActivationFailed !== 'function'"), 'patch guarded');
+});
+
+test('sources: опрос статуса защищён от повторного входа и от залипания ошибки', () => {
+    const text = readText('extension.js');
+    const refresh = methodBody(text, '_refresh');
+    check(refresh !== '', '_refresh found');
+    check(/if \(this\._refreshing\)\s*\n\s*return;/.test(refresh), '_refresh guards re-entry');
+    check(refresh.includes('this._refreshing = true'), '_refresh sets the re-entry flag');
+    check(/finally \{\s*this\._refreshing = false;/.test(refresh), '_refresh resets the flag in finally');
+    check(refresh.includes('this._pollFailures += 1'), '_refresh counts consecutive failures');
+    check(refresh.includes('MAX_CONSECUTIVE_POLL_FAILURES'), '_refresh uses the failure threshold');
+    check(refresh.includes('this._pollFailures = 0'), '_refresh resets the counter');
+    check(refresh.includes('_resetToDisconnected('), '_refresh resets widgets on repeated failure');
+    check(refresh.includes("GLib.find_program_in_path('windscribe-cli')"), '_refresh re-checks installation');
+    check(refresh.indexOf('this._pollFailures += 1') < refresh.indexOf('MAX_CONSECUTIVE_POLL_FAILURES'),
+        'counter grows before the threshold check');
+
+    const reset = methodBody(text, '_resetToDisconnected');
+    check(reset !== '', '_resetToDisconnected found');
+    for (const part of ['this._status = null', "label.text = 'Подключить'", 'this._rotateItem.visible = false',
+        'this._pinItem.visible = false', 'this._icon.gicon = this._disconnectedIcon', 'this._errorUntil = 0']) {
+        check(reset.includes(part), `_resetToDisconnected misses ${part}`);
+    }
+
+    const enable = text.slice(text.indexOf('    enable()'), text.indexOf('    disable()'));
+    check(enable.includes('this._refreshing = false'), 'enable() initialises the re-entry flag');
+    check(enable.includes('this._pollFailures = 0'), 'enable() initialises the failure counter');
+});
+
+test('sources: кнопка панели вставляется в начало области статуса', () => {
+    const text = readText('extension.js');
+    const position = methodBody(text, '_positionButton');
+    check(position !== '', '_positionButton found');
+    check(!position.includes('add_child('), '_positionButton does not append with add_child');
+    check(position.includes('insert_child_at_index(container, 0)'), '_positionButton inserts at index 0');
+    check(text.includes('addToStatusArea(this.uuid, this._button, 0, this._panelBoxName())'),
+        'enable() adds the button at index 0');
+});
+
+test('sources: загрузка локаций не запускается без CLI и сообщает причину ошибки', () => {
+    const text = readText('extension.js');
+    const load = methodBody(text, '_loadLocations');
+    check(load !== '', '_loadLocations found');
+    check(load.includes('!this._installed'), '_loadLocations requires an installed CLI');
+    check(load.includes('shortError(locationsError)'), '_loadLocations reports shortError');
 });
 
 test('sources: команды ip проверяются полностью, включая второй аргумент', () => {
@@ -237,6 +305,17 @@ test('sources: избранное и окно ошибки используют 
     const action = methodBody(text, '_runAction');
     check(action !== '', '_runAction found');
     check(action.includes('shouldBlockConnect(this._busy)'), '_runAction guarded by busy flag');
+});
+
+test('sources: избранное перестраивается и при успешной загрузке', () => {
+    const text = readText('extension.js');
+    const load = methodBody(text, '_loadLocations');
+    check(load !== '', '_loadLocations found');
+    const successBranch = load.slice(0, load.indexOf('} else {'));
+    check(successBranch.includes('this._rebuildFavorites()'),
+        'favourites rebuilt after a successful load');
+    check(!/this\._locations = \[\]/.test(load),
+        'failed load does not wipe cached locations');
 });
 
 test('sources: README описывает установку и privacy', () => {

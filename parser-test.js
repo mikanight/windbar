@@ -102,11 +102,61 @@ test('status: брандмауэр вкл/выкл', () => {
 test('status: протокол и IP в укороченных форматах', () => {
     const ip = [192, 0, 2, 5].join('.');
     const status = parseStatus([
+        'Состояние подключения: Подключено',
         'Протокол: WireGuard:443',
         `VPN IP: ${ip}`,
     ].join('\n'));
     equals(status.protocol, 'WireGuard:443', 'protocol');
     equals(status.ip, ip, 'ip');
+});
+
+test('status: формат 2.25.7+ с метками Connection/Login/IP', () => {
+    const ip = [198, 51, 100, 7].join('.');
+    const status = parseStatus([
+        'Login:      Logged in',
+        'Connection: Connected to Toronto',
+        'Protocol:   WireGuard:443',
+        `IP:         ${ip} (VPN)`,
+        'Firewall:   On',
+    ].join('\n'));
+    equals(status.connected, true, 'connected');
+    equals(status.loggedIn, true, 'logged in');
+    equals(status.location, 'Toronto', 'location');
+    equals(status.protocol, 'WireGuard:443', 'protocol');
+    equals(status.ip, ip, 'ip suffix stripped');
+    equals(status.firewallOn, true, 'firewall');
+});
+
+test('status: разделители после Connected и Подключено', () => {
+    equals(parseStatus('Connection state: Connected - Warsaw').connected, true, 'dash');
+    equals(parseStatus('Connection state: Connected — Warsaw').connected, true, 'em dash');
+    equals(parseStatus('Connection state: Connected, Warsaw').connected, true, 'comma');
+    equals(parseStatus('Connection state: Connected (Warsaw)').connected, true, 'parenthesis');
+    equals(parseStatus('Состояние подключения: Подключено — Warsaw').location, 'Warsaw', 'ru separator stripped');
+    equals(parseStatus('Connection state: Connecting to Warsaw').connected, false, 'connecting');
+    equals(parseStatus('Connection state: Connection refused').connected, false, 'refused');
+});
+
+test('status: ошибка DNS не считается подключением', () => {
+    const status = parseStatus('Connect state: Error: Local DNS server is not available. Connected DNS has been set back to Auto');
+    equals(status.connected, false, 'not connected');
+    equals(status.location, '', 'no location from error');
+});
+
+test('status: звёздочка перед меткой старого формата', () => {
+    const status = parseStatus('*Состояние подключения: Подключено: Warsaw');
+    equals(status.connected, true, 'connected');
+    equals(status.location, 'Warsaw', 'location');
+});
+
+test('status: IP не отдаётся при отключении', () => {
+    const ip = [203, 0, 113, 42].join('.');
+    const status = parseStatus([
+        'Состояние подключения: Отключено',
+        `Публичный IP: ${ip}`,
+    ].join('\n'));
+    equals(status.connected, false, 'disconnected');
+    equals(status.ip, '', 'public ip not exposed');
 });
 
 test('status: CRLF и лишние пробелы', () => {
@@ -137,6 +187,30 @@ test('locations: дубликат Thinking Best не создаёт вторую
     const list = parseLocations(['Best Location', 'Best Location'].join('\n'));
     check(list.best !== null, 'best');
     equals(list.locations.length, 0, 'no locations');
+});
+
+test('locations: флаг «Отключено» не попадает в target', () => {
+    const loc = parseLocations('US Central - Dallas - BBQ (Отключено) (10 Гбит/с)').locations[0];
+    equals(loc.target, 'BBQ', 'target without flag');
+    equals(loc.nickname, 'BBQ', 'nickname without flag');
+    equals(loc.speed, '10 Гбит/с', 'speed kept');
+    equals(loc.disabled, true, 'disabled flag');
+    equals(loc.pro, false, 'not pro');
+});
+
+test('locations: флаг Pro распознаётся и снимается', () => {
+    const loc = parseLocations('US East - New York - Empire (Pro) (10 Гбит/с)').locations[0];
+    equals(loc.target, 'Empire', 'target without flag');
+    equals(loc.pro, true, 'pro flag');
+    equals(loc.disabled, false, 'not disabled');
+});
+
+test('locations: выделенный IP выносится из target', () => {
+    const ip = [203, 0, 113, 5].join('.');
+    const loc = parseLocations(`US Central - Atlanta - Mountain [${ip}] (10 Гбит/с)`).locations[0];
+    equals(loc.target, 'Mountain', 'target without address');
+    equals(loc.pinnedIp, ip, 'pinned ip captured');
+    equals(loc.full, 'US Central - Atlanta - Mountain', 'full without address');
 });
 
 test('locations: скорость без единиц остаётся в названии', () => {

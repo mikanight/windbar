@@ -4,6 +4,7 @@ import Adw from 'gi://Adw';
 import {ExtensionPreferences} from 'resource:///org/gnome/Shell/Extensions/js/extensions/prefs.js';
 
 import {PROTOCOLS, PANEL_POSITIONS} from './constants.js';
+import {MIN_POLL_INTERVAL, MAX_POLL_INTERVAL} from './ui-model.js';
 
 export default class WindbarPreferences extends ExtensionPreferences {
     fillPreferencesWindow(window) {
@@ -36,11 +37,13 @@ export default class WindbarPreferences extends ExtensionPreferences {
         });
         group.add(protocolRow);
 
-        const intervalRow = new Adw.SpinRow({
-            title: 'Интервал обновления',
-            subtitle: 'Как часто обновлять статус (в секундах)',
-        });
-        intervalRow.set_range(5, 3600);
+        const intervalRow = Adw.SpinRow.new_with_range(
+            MIN_POLL_INTERVAL,
+            MAX_POLL_INTERVAL,
+            1,
+        );
+        intervalRow.set_title('Интервал обновления');
+        intervalRow.set_subtitle('Как часто обновлять статус (в секундах)');
         intervalRow.set_value(settings.get_int('poll-interval'));
         intervalRow.connect('notify::value', () => {
             settings.set_int('poll-interval', intervalRow.get_value());

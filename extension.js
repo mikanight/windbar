@@ -27,12 +27,15 @@ import {
     connectArgs,
     shouldBlockConnect,
     formatLocationLabel,
+    isLocationAvailable,
+    locationBadge,
     groupLocationsByRegion,
     localFavoriteLocations,
-    accountFavoriteLocations,
+    accountOnlyFavorites,
 } from './ui-model.js';
 
 const ACTIVATION_ERROR_SUPPRESS_SECONDS = 8;
+const MAX_CONSECUTIVE_POLL_FAILURES = 3;
 
 let suppressActivationErrorsUntil = 0;
 
@@ -43,6 +46,8 @@ export default class WindbarExtension extends Extension {
         this._firewallSyncing = false;
         this._firewallPending = 0;
         this._loadingLocations = false;
+        this._refreshing = false;
+        this._pollFailures = 0;
         this._errorUntil = 0;
         this._settingsIds = [];
         this._settings = this.getSettings();
@@ -104,6 +109,8 @@ export default class WindbarExtension extends Extension {
         this._destroyed = true;
         this._busy = false;
         this._loadingLocations = false;
+        this._refreshing = false;
+        this._pollFailures = 0;
         this._firewallSyncing = false;
         this._firewallPending = 0;
         this._errorUntil = 0;
@@ -136,6 +143,11 @@ export default class WindbarExtension extends Extension {
         this._pinItem = null;
         this._loginItem = null;
         this._refreshItem = null;
+        this._status = null;
+        this._locations = [];
+        this._favorites = [];
+        this._favoriteLocations = new Set();
+        this._best = null;
         this._cli = null;
         this._settings = null;
     }
@@ -191,7 +203,7 @@ export default class WindbarExtension extends Extension {
             return;
         if (parent)
             parent.remove_child(container);
-        box.add_child(container);
+        box.insert_child_at_index(container, 0);
     }
 
     _restartPolling() {
@@ -276,37 +288,67 @@ export default class WindbarExtension extends Extension {
         if (this._destroyed || !this._statusItem)
             return;
 
-        if (!this._installed) {
-            this._status = null;
-            this._showError('windscribe-cli не найден');
-            this._toggleItem.label.text = 'Подключить';
-            this._rotateItem.visible = false;
-            this._pinItem.visible = false;
-            this._loginItem.visible = false;
-            this._icon.gicon = this._disconnectedIcon;
+        if (this._refreshing)
             return;
-        }
 
+        this._refreshing = true;
         try {
-            const result = await this._cli.run(['status']);
-            if (this._destroyed)
+            if (!this._installed)
+                this._installed = GLib.find_program_in_path('windscribe-cli') !== null;
+
+            if (!this._installed) {
+                this._resetToDisconnected('windscribe-cli не найден');
                 return;
-            this._status = parseStatus(result.stdout);
+            }
+
+            let status = null;
+            try {
+                const result = await this._cli.run(['status']);
+                if (this._destroyed)
+                    return;
+                status = parseStatus(result.stdout);
+            } catch (error) {
+                if (this._destroyed || !this._statusItem)
+                    return;
+                this._pollFailures += 1;
+                this._showError(`Windscribe: ${this._shortError(error)}`);
+                if (this._pollFailures >= MAX_CONSECUTIVE_POLL_FAILURES) {
+                    this._pollFailures = 0;
+                    this._resetToDisconnected(this._statusItem.label.text);
+                }
+                return;
+            }
+
+            this._pollFailures = 0;
+            this._status = status;
             this._renderStatus();
-        } catch (error) {
-            if (this._destroyed || !this._statusItem)
-                return;
-            this._showError(`Windscribe: ${this._shortError(error)}`);
+        } finally {
+            this._refreshing = false;
         }
     }
 
+    _resetToDisconnected(message) {
+        if (this._destroyed || !this._statusItem)
+            return;
+        this._status = null;
+        this._errorUntil = 0;
+        this._toggleItem.label.text = 'Подключить';
+        this._rotateItem.visible = false;
+        this._pinItem.visible = false;
+        this._loginItem.visible = false;
+        this._icon.gicon = this._disconnectedIcon;
+        if (message)
+            this._statusItem.label.text = message;
+    }
+
     async _loadLocations() {
-        if (this._destroyed || this._loadingLocations)
+        if (this._destroyed || this._loadingLocations || !this._installed)
             return;
 
         this._loadingLocations = true;
         try {
             let locationsOk = false;
+            let locationsError = null;
             try {
                 const locations = await this._cli.run(['locations']);
                 if (this._destroyed)
@@ -319,6 +361,7 @@ export default class WindbarExtension extends Extension {
                 if (this._destroyed)
                     return;
                 locationsOk = false;
+                locationsError = error;
             }
 
             let favoritesOk = false;
@@ -340,13 +383,10 @@ export default class WindbarExtension extends Extension {
             this._locationsLoaded = locationsOk && favoritesOk;
             if (locationsOk) {
                 this._rebuildLocations();
-            } else {
-                this._locations = [];
-                this._best = null;
-                this._favorites = [];
-                this._rebuildLocations();
                 this._rebuildFavorites();
-                this._showError('Не удалось загрузить локации');
+            } else {
+                this._rebuildLocations();
+                this._showError(`Не удалось загрузить локации: ${shortError(locationsError)}`);
             }
         } finally {
             this._loadingLocations = false;
@@ -512,7 +552,10 @@ export default class WindbarExtension extends Extension {
         }
 
         if (this._locations.length === 0) {
-            this._locationsItem.menu.addAction('Нет данных', () => {});
+            this._locationsItem.menu.addAction(
+                this._locationsLoaded ? 'Нет данных' : 'Не удалось загрузить',
+                () => {},
+            );
             return;
         }
 
@@ -526,11 +569,16 @@ export default class WindbarExtension extends Extension {
     }
 
     _createLocationItem(location) {
-        const item = new PopupMenu.PopupBaseMenuItem({reactive: true});
-        item.connect('activate', () => this._connect(location.target));
+        const available = isLocationAvailable(location);
+        const item = new PopupMenu.PopupBaseMenuItem({reactive: available});
+        if (available)
+            item.connect('activate', () => this._connect(location.target));
 
+        const badge = locationBadge(location);
         const label = new St.Label({
-            text: formatLocationLabel(location),
+            text: badge
+                ? `${formatLocationLabel(location)} (${badge})`
+                : formatLocationLabel(location),
             x_expand: true,
         });
         item.add_child(label);
@@ -581,7 +629,11 @@ export default class WindbarExtension extends Extension {
         if (!this._accountFavoritesItem)
             return;
         this._accountFavoritesItem.menu.removeAll();
-        const account = accountFavoriteLocations(this._favorites, this._favoriteLocations);
+        const account = accountOnlyFavorites(
+            this._favorites,
+            this._locations,
+            this._favoriteLocations,
+        );
         this._accountFavoritesItem.visible = account.length > 0;
         for (const location of account) {
             this._accountFavoritesItem.menu.addAction(

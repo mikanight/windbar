@@ -22,9 +22,15 @@ dependencies. It is independent of the official Windscribe GUI.
 - `extension.js` — panel indicator, menu, status polling, actions and settings.
 - `cli.js` — serialized `Gio.Subprocess` calls, timeout and busy-command retries.
 - `parser.js` — Russian/English status and location parsing, with self-tests.
+- `ui-model.js` — pure UI decisions and interval bounds, free of shell imports.
+- `constants.js` — protocol keys and panel-position keys with their labels.
 - `prefs.js` — GTK4/Adwaita preferences.
 - `schemas/` — GSettings schema.
-- `test.sh`, `test-live.js` — parser self-test and optional live CLI smoke test.
+- `test.sh` — runs every test below, then the live smoke test and the schema
+  check.
+- `parser-test.js`, `mask-test.js`, `sources-test.js`, `cli-test.js`,
+  `ui-model-test.js` — offline suite; `test-live.js` — optional live CLI smoke
+  test.
 
 ## Implementation rules
 
@@ -36,8 +42,8 @@ dependencies. It is independent of the official Windscribe GUI.
 - Keep the extension portable: no machine-specific paths, usernames,
   credentials, tokens or desktop-specific assumptions.
 - Keep CLI commands compatible with `windscribe-cli`:
-  `locations`, `locations fav`, `connect <target> [protocol]`, `disconnect`,
-  `firewall on|off`, `ip rotate` and `ip fav`.
+  `status`, `locations`, `locations fav`, `connect <target> [protocol]`,
+  `disconnect`, `firewall on|off`, `ip rotate` and `ip fav`.
 - An empty `windscribe-cli locations fav` result is a normal condition and must
   not hide the regular location list.
 - Package non-standard source files explicitly with `--extra-source`.

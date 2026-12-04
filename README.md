@@ -129,16 +129,24 @@ is shown in the status menu only while connected.
 Every `windscribe-cli` message shown in the menu is filtered before display:
 IPv4 and IPv6 addresses are replaced with `[IP скрыт]`. This covers plain and
 bracketed addresses with ports, IPv4-mapped IPv6, addresses with a `%zone`
-suffix, IPv4 and IPv6 prefixes and CIDR suffixes, and the same regexes never
-touch timestamps, version numbers, MAC-like strings or `host:port` pairs.
-Command errors, timeout errors and non-UTF-8 errors all pass through the same
-filter.
+suffix, addresses behind an `IP`/`IPv4`/`IPv6` label, and addresses in CIDR
+notation. For a CIDR the address is masked and the prefix length stays. The
+filter never touches timestamps, MAC-like strings, UUIDs or `host:port` pairs.
 
-Addresses are validated with `Gio.InetAddress`, not with a regex, so text that
-merely looks like an address is not masked by mistake.
+The filter treats the two address families differently. IPv6 addresses are
+validated with `Gio.InetAddress`, so text that merely looks like an address is
+not masked by mistake. IPv4 addresses are matched by pattern, so a four-part
+version number such as `2.25.8.1` is masked like an IPv4 address would be.
+Three-part versions such as `2.25.8` are left alone. Command errors, timeout
+errors and non-UTF-8 errors all pass through the same filter.
 
-The VPN IP is only rendered in the status line while connected and is cleared
-from Windbar's state on disconnect and when the extension is disabled.
+Text is masked as matched, not as parsed, so masking errs on the side of hiding
+a candidate address rather than of surfacing it.
+
+The VPN IP is rendered in the status line only while a connection is active.
+Windbar does not store the IP in GSettings, but the last parsed status, which
+may contain an IP, can stay in memory until the extension is disabled and GNOME
+Shell unloads it.
 
 Favorites are stored as region, city and nickname, not as the full localised
 label, so a language change of the CLI does not lose the star state.

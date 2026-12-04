@@ -8,6 +8,14 @@
       <description>How often to poll the Windscribe status, in seconds.</description>
     </key>
     <key name="default-protocol" type="s">
+      <choices>
+        <choice value="auto"/>
+        <choice value="wireguard"/>
+        <choice value="udp"/>
+        <choice value="tcp"/>
+        <choice value="stealth"/>
+        <choice value="wstunnel"/>
+      </choices>
       <default>'auto'</default>
       <summary>Default protocol</summary>
       <description>Protocol used when connecting to a location.</description>

@@ -13,7 +13,7 @@ function valueAfterColon(line) {
 function findValue(lines, labels) {
     const lower = labels.map(label => label.toLowerCase());
     const line = lines.find(candidate => {
-        const text = candidate.toLowerCase();
+        const text = candidate.replace(/^[\s*•·]+/, '').toLowerCase();
         return lower.some(label => text.startsWith(label));
     });
     return line ? valueAfterColon(line) : '';
@@ -30,13 +30,14 @@ export function parseStatus(output) {
         'Connection state:',
         'Connection status:',
         'Connect state:',
+        'Connection:',
     ]);
-    const connected = /подключено|connected/i.test(connection) &&
-        !/не\s+подключено|not\s+connected|disconnected/i.test(connection);
+    const connected = CONNECTED_VALUE.test(connection);
     const loggedIn = findValue(lines, [
         'Состояние входа:',
         'Login state:',
         'Login status:',
+        'Login:',
     ]);
     const firewall = findValue(lines, [
         'Состояние брандмауэра:',
@@ -46,24 +47,31 @@ export function parseStatus(output) {
         'Firewall:',
     ]);
 
+    const ip = findValue(lines, [
+        'IP-адрес VPN:',
+        'VPN IP address:',
+        'VPN IP:',
+        'Публичный IP:',
+        'Public IP:',
+        'IP:',
+    ]).replace(/\s*\((?:VPN|public)\)\s*$/i, '').trim();
+
     return {
         connected,
         connection,
         loggedIn: /выполнен вход|logged in|logged in:/i.test(loggedIn) &&
             !/не\s+выполнен\s+вход|not\s+logged\s+in/i.test(loggedIn),
-        location: connected ? connection.replace(/^(подключено|connected)(?:\s+to)?\s*:?\s*/i, '') : '',
+        location: connected ? connection.replace(LOCATION_PREFIX, '').trim() : '',
         firewallOn: isOn(firewall),
         firewall,
         protocol: findValue(lines, ['Протокол:', 'Protocol:']),
-        ip: findValue(lines, [
-            'IP-адрес VPN:',
-            'VPN IP address:',
-            'VPN IP:',
-            'Публичный IP:',
-            'Public IP:',
-        ]),
+        ip: connected ? ip : '',
     };
 }
+
+const CONNECTED_VALUE = /^(?:\*?\s*)?(?:подключено|connected)(?:\s+to\s+.+|\s*:.*|\s*[,\u2013\u2014-].*|\s*\(.*|\s*)$/i;
+const LOCATION_PREFIX = /^(?:\*?\s*)?(?:подключено|connected)(?:\s+to)?\s*[:,\u2013\u2014-]*\s*/i;
+const FLAG_VALUE = /^(?:pro|disabled|отключено|отключена|недоступно|недоступна)$/i;
 
 const BEST_LOCATION = /^(?:best location|лучшая локация)(?:\s*[-–:]\s*.*)?$/i;
 const EMPTY_LIST = /^(?:нет\s+(?:[а-яё]+\s+){0,2}локац[а-яё]*|нет\s+избранн[а-яё]*|no\s+(?:[a-z]+\s+){0,2}locations?\b|no\s+(?:favorites?|favourites?)\b)/i;
@@ -85,21 +93,53 @@ function isEmptyListLine(line) {
     return EMPTY_LIST.test(line);
 }
 
+function isPinnedAddress(value) {
+    return /^[0-9A-Za-z:._%\-]+$/.test(value) && /[.:]/.test(value);
+}
+
+function stripLocationSuffixes(raw) {
+    let label = raw;
+    let speed = '';
+    let pinnedIp = '';
+    let pro = false;
+    let disabled = false;
+
+    for (;;) {
+        const paren = label.match(/\(([^)]*)\)\s*$/);
+        if (paren) {
+            const value = paren[1].trim();
+            if (SPEED_VALUE.test(value)) {
+                speed = value;
+                label = label.slice(0, paren.index).trim();
+                continue;
+            }
+            if (FLAG_VALUE.test(value)) {
+                pro = /^pro$/i.test(value);
+                disabled = !pro;
+                label = label.slice(0, paren.index).trim();
+                continue;
+            }
+        }
+
+        const bracket = label.match(/\s*\[([^\]]*)\]\s*$/);
+        if (bracket && isPinnedAddress(bracket[1].trim())) {
+            pinnedIp = bracket[1].trim();
+            label = label.slice(0, bracket.index).trim();
+            continue;
+        }
+
+        break;
+    }
+
+    return {label, speed, pinnedIp, pro, disabled};
+}
+
 function parseLocationLine(line) {
     const raw = String(line ?? '').trim();
     if (raw === '' || isEmptyListLine(raw))
         return null;
 
-    let speed = '';
-    let label = raw;
-    const speedMatch = raw.match(/\(([^)]+)\)\s*$/);
-    if (speedMatch) {
-        const candidate = speedMatch[1].trim();
-        if (SPEED_VALUE.test(candidate)) {
-            speed = candidate;
-            label = raw.replace(/\s*\([^)]*\)\s*$/, '').trim();
-        }
-    }
+    const {label, speed, pinnedIp, pro, disabled} = stripLocationSuffixes(raw);
 
     if (label === '' || /^[\s-]+$/.test(label))
         return null;
@@ -132,6 +172,9 @@ function parseLocationLine(line) {
         city,
         nickname,
         speed,
+        pinnedIp,
+        pro,
+        disabled,
         target: nickname,
     };
 }
@@ -197,7 +240,7 @@ if (readMode(import.meta.url)) {
     ].join('\n'));
     check(!disconnected.connected, 'status: disconnected');
     check(!disconnected.firewallOn, 'status: firewall off');
-    check(disconnected.ip === '[скрыто]', 'status: public ip');
+    check(disconnected.ip === '', 'status: public ip is not exposed while disconnected');
 
     check(!parseStatus('Connection state: Not connected').connected, 'status: en disconnected');
     check(!parseStatus('Login state: Not logged in').loggedIn, 'status: en logged out');

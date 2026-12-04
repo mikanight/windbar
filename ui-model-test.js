@@ -19,7 +19,10 @@ import {
     groupLocationsByRegion,
     localFavoriteLocations,
     accountFavoriteLocations,
+    accountOnlyFavorites,
     favoriteKey,
+    isLocationAvailable,
+    locationBadge,
     shouldShowError,
     ERROR_VISIBLE_MS,
 } from './ui-model.js';
@@ -66,6 +69,15 @@ test('constants: позиции панели и валидация', () => {
 });
 
 
+test('ui: недоступные локации помечаются и не кликаются', () => {
+    equals(isLocationAvailable({}), true, 'plain location available');
+    equals(isLocationAvailable({pro: true}), false, 'pro unavailable');
+    equals(isLocationAvailable({disabled: true}), false, 'disabled unavailable');
+    equals(locationBadge({pro: true}), 'Pro', 'pro badge');
+    equals(locationBadge({disabled: true}), 'Недоступно', 'disabled badge');
+    equals(locationBadge({}), '', 'no badge');
+});
+
 test('ui: favoriteKey не зависит от языка вывода', () => {
     const ru = {full: 'Лучшая локация - Vistula', nickname: 'Vistula', city: ''};
     const en = {full: 'Best Location - Vistula', nickname: 'Vistula', city: ''};
@@ -91,6 +103,17 @@ test('ui: избранное находится при смене языка', (
     const legacy = new Set([ru.full]);
     equals(localFavoriteLocations([ru], legacy).length, 1, 'legacy full key still works');
     equals(accountFavoriteLocations([ru], legacy).length, 0, 'legacy key suppresses duplicate');
+});
+
+test('ui: подменю Windscribe не дублирует локации из списка', () => {
+    const local = [
+        {full: 'Poland - Warsaw - Vistula', region: 'Poland', city: 'Warsaw', nickname: 'Vistula'},
+        {full: 'Mars - Base - Alpha', region: 'Mars', city: 'Base', nickname: 'Alpha'},
+    ];
+    const favorites = local.slice();
+    equals(accountOnlyFavorites(favorites, local, new Set()).length, 0, 'no duplicates');
+    equals(accountOnlyFavorites(favorites, [local[0]], new Set()).length, 1, 'missing one shown');
+    equals(accountOnlyFavorites(favorites, [], new Set()).length, 2, 'all shown without list');
 });
 
 test('ui: shouldShowError удерживает сообщение только в окне', () => {
