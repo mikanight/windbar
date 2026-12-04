@@ -21,8 +21,7 @@ function findValue(lines, labels) {
 
 function isOn(value) {
     const text = String(value ?? '').trim();
-    return /^(?:вкл\.?|включ[её]н[аоы]?|on|enabled|включ[её]н\b)/i.test(text) ||
-        (/вкл|on|enabled/i.test(text) && !/выкл|off|disabled/i.test(text));
+    return /^(?:вкл\.?|включ[её]н[аоы]?|on|enabled)(?![\p{L}\p{N}_])/iu.test(text);
 }
 
 export function parseStatus(output) {
@@ -63,7 +62,7 @@ export function parseStatus(output) {
         connection,
         loggedIn: /выполнен вход|logged in|logged in:/i.test(loggedIn) &&
             !/не\s+выполнен\s+вход|not\s+logged\s+in/i.test(loggedIn),
-        location: connected ? connection.replace(LOCATION_PREFIX, '').trim() : '',
+        location: connected ? cleanLocation(connection.replace(LOCATION_PREFIX, '')) : '',
         firewallOn: isOn(firewall),
         firewall,
         protocol: findValue(lines, ['Протокол:', 'Protocol:']),
@@ -73,6 +72,13 @@ export function parseStatus(output) {
 
 const CONNECTED_VALUE = /^(?:\*?\s*)?(?:подключено|connected)(?:\s+to\s+.+|(?:\s+(?:near|to)\s+.+)|\s*:.*|\s*[,\u2013\u2014-].*|\s*\(.*|\s*)$/i;
 const LOCATION_PREFIX = /^(?:\*?\s*)?(?:подключено|connected)(?:\s+to|\s+near)?\s*[:,\u2013\u2014-]*\s*(?:near\s+)?/i;
+function cleanLocation(value) {
+    return String(value ?? '')
+        .trim()
+        .replace(/\s*\([^)]*\)\s*$/, '')
+        .trim();
+}
+
 const FLAG_VALUE = /^(?:pro|disabled|отключено|отключена|недоступно|недоступна)$/i;
 
 const BEST_LOCATION = /^(?:best location|лучшая локация)(?:\s*[-–:]\s*.*)?$/i;
@@ -100,7 +106,7 @@ function isPinnedAddress(value) {
 }
 
 function stripLocationSuffixes(raw) {
-    let label = raw;
+    let label = String(raw ?? '').trim().replace(/^[*\s]+/, '');
     let speed = '';
     let pinnedIp = '';
     let pro = false;
@@ -116,8 +122,10 @@ function stripLocationSuffixes(raw) {
                 continue;
             }
             if (FLAG_VALUE.test(value)) {
-                pro = /^pro$/i.test(value);
-                disabled = !pro;
+                if (/^pro$/i.test(value))
+                    pro = true;
+                else
+                    disabled = true;
                 label = label.slice(0, paren.index).trim();
                 continue;
             }
@@ -153,6 +161,20 @@ function parseLocationLine(line) {
     let region = '';
     let city = '';
     let nickname = '';
+
+    if (parts.length === 2 && isPinnedAddress(parts[1])) {
+        return {
+            full: parts[0],
+            region: '',
+            city: '',
+            nickname: parts[0],
+            speed,
+            pinnedIp: parts[1],
+            pro,
+            disabled,
+            target: parts[0],
+        };
+    }
 
     if (parts.length >= 3) {
         region = parts[0];

@@ -84,8 +84,13 @@ test('sources: нет учётных данных и токенов', () => {
 
 test('sources: рабочие модули не логируют в системный журнал', () => {
     const pattern = /\b(?:log|logError)\s*\(|console\.(?:log|error|warn)\s*\(|\bprint(?:err)?\s*\(/;
-    for (const file of ['extension.js', 'cli.js', 'parser.js', 'prefs.js']) {
-        const text = readText(file).split('if (readMode(import.meta.url))')[0];
+    for (const file of ['extension.js', 'cli.js', 'parser.js', 'prefs.js',
+        'ui-model.js', 'constants.js']) {
+        let text = readText(file);
+        if (file === 'parser.js')
+            text = text.split('if (readMode(import.meta.url))')[0];
+        text = text.replace(/'(?:\\.|[^'\\])*'/g, "''").replace(/"(?:\\.|[^"\\])*"/g, '""');
+        text = text.replace(/^\s*\/\/.*$/gm, '');
         const match = text.match(pattern);
         check(match === null, `${file} logs: ${match ? match[0] : ''}`);
     }
@@ -161,6 +166,24 @@ test('sources: каждый упакованный файл существует
         check(GLib.file_test(`${root}/${file}`, GLib.FileTest.EXISTS), `missing ${file}`);
 });
 
+test('sources: упаковка совпадает с CI и README', () => {
+    const workflow = readText('.github/workflows/release.yml');
+    const zipBlock = workflow.slice(workflow.indexOf('zip -r'), workflow.indexOf('LICENSE'));
+    for (const file of packagedFiles.filter(name => name !== 'test.sh')) {
+        if (file.startsWith('schemas/')) {
+            check(zipBlock.includes('schemas/'), 'release workflow packs schemas directory');
+            continue;
+        }
+        check(zipBlock.includes(file), `release workflow misses ${file}`);
+    }
+    for (const readmeFile of ['README.md', 'README.en.md']) {
+        const text = readText(readmeFile);
+        for (const file of ['cli.js', 'parser.js', 'constants.js', 'ui-model.js',
+            'windbar-connected.svg', 'windbar-disconnected.svg', 'stylesheet.css'])
+            check(text.includes(`--extra-source=${file}`), `${readmeFile} misses --extra-source=${file}`);
+    }
+});
+
 test('sources: stylesheet загружается расширением', () => {
     const text = readText('stylesheet.css');
     check(text.includes('.windbar-panel-button'), 'panel button class');
@@ -176,7 +199,10 @@ test('sources: extension.js не использует запрещённые API
 
 test('sources: расширение освобождает ресурсы при disable()', () => {
     const text = readText('extension.js');
-    const disable = text.slice(text.indexOf('    disable()'), text.indexOf('    _patchActivationErrorNotification'));
+    const start = text.search(/^    disable\(\) \{/m);
+    const end = text.search(/^    _patchActivationErrorNotification\(\)/m);
+    check(start !== -1 && end > start, 'disable() block found');
+    const disable = text.slice(start, end);
     for (const cleanup of [
         'this._destroyed = true',
         'this._settingsIds',

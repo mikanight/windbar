@@ -67,7 +67,8 @@ export function maskAddresses(message) {
             const {core, trailing} = splitTrailing(address);
             if (!isIpAddress(core))
                 return match;
-            return `${prefix}:[IP скрыт]${trailing}`;
+            const gap = match.slice(prefix.length, match.length - address.length);
+            return `${prefix}${gap}[IP скрыт]${trailing}`;
         },
     );
 
@@ -91,6 +92,8 @@ export class WindscribeCli {
         this._timeoutId = 0;
         this._retryId = 0;
         this._retryReject = null;
+        this._process = null;
+        this._cancelCurrent = null;
     }
 
     cancel() {
@@ -107,10 +110,8 @@ export class WindscribeCli {
             rejectRetry(new Error('windscribe-cli queue cancelled'));
         }
 
-        if (this._timeoutId) {
-            GLib.Source.remove(this._timeoutId);
-            this._timeoutId = 0;
-        }
+        if (this._cancelCurrent)
+            this._cancelCurrent();
     }
 
     run(args, timeoutSeconds = COMMAND_TIMEOUT_SECONDS) {
@@ -168,15 +169,56 @@ export class WindscribeCli {
 
             let settled = false;
             let timedOut = false;
+            let cancelled = false;
+            const started = GLib.get_monotonic_time();
+            this._process = process;
+            this._cancelCurrent = () => {
+                if (settled)
+                    return;
+                cancelled = true;
+                try {
+                    process.force_exit();
+                } catch (ignored) {
+                }
+                finish(new Error('windscribe-cli queue cancelled'));
+            };
+
+            const finish = error => {
+                if (settled)
+                    return;
+                settled = true;
+                if (this._timeoutId) {
+                    GLib.Source.remove(this._timeoutId);
+                    this._timeoutId = 0;
+                }
+                if (this._process === process) {
+                    this._process = null;
+                    this._cancelCurrent = null;
+                }
+                if (error)
+                    reject(error);
+            };
+
             this._timeoutId = GLib.timeout_add_seconds(
                 GLib.PRIORITY_DEFAULT,
                 timeoutSeconds,
                 () => {
                     this._timeoutId = 0;
-                    if (!settled) {
-                        timedOut = true;
+                    if (settled)
+                        return GLib.SOURCE_REMOVE;
+                    timedOut = true;
+                    const elapsed = Math.max(
+                        timeoutSeconds,
+                        Math.round((GLib.get_monotonic_time() - started) / 1e6),
+                    );
+                    const error = new Error(maskAddresses(
+                        `windscribe-cli timed out after ${timeoutSeconds}s`,
+                    ));
+                    try {
                         process.force_exit();
+                    } catch (ignored) {
                     }
+                    finish(error);
                     return GLib.SOURCE_REMOVE;
                 },
             );
@@ -185,20 +227,13 @@ export class WindscribeCli {
                 if (settled)
                     return;
 
-                settled = true;
-                if (this._timeoutId) {
-                    GLib.Source.remove(this._timeoutId);
-                    this._timeoutId = 0;
-                }
-
                 try {
-                    if (timedOut) {
-                        reject(new Error(maskAddresses(`windscribe-cli timed out after ${timeoutSeconds}s`)));
+                    if (timedOut || cancelled)
                         return;
-                    }
 
                     const [ok, stdout, stderr] = source.communicate_utf8_finish(result);
-                    const status = source.get_exit_status();
+                    const failed = source.get_if_exited() ? source.get_exit_status() : 1;
+                    const status = failed;
                     const output = {
                         ok: ok && status === 0,
                         status,
@@ -206,14 +241,14 @@ export class WindscribeCli {
                         stderr: stderr ?? '',
                     };
 
-                    if (output.ok)
+                    if (output.ok || this._isEmptyList(args, output)) {
+                        finish(null);
                         resolve(output);
-                    else if (this._isEmptyList(args, output))
-                        resolve(output);
-                    else
-                        reject(new Error(this._error(output)));
+                    } else {
+                        finish(new Error(this._error(output)));
+                    }
                 } catch (error) {
-                    reject(new Error(this._decodingError(source, error)));
+                    finish(new Error(this._decodingError(source, error)));
                 }
             });
         });

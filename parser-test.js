@@ -177,6 +177,48 @@ test('status: суффикс (public) снимается и при подклю�
     equals(status.ip, ip, 'suffix stripped');
 });
 
+test('status: near и скорость одновременно в локации', () => {
+    equals(parseStatus('Connection:  Connected, near Warsaw (10 Gbps)').location, 'Warsaw', 'speed stripped');
+    equals(parseStatus('Connection:  Connected to Warsaw (12 ms)').location, 'Warsaw', 'latency stripped');
+});
+
+test('locations: Pro и Disabled не перетирают друг друга', () => {
+    const first = parseLocations('Dallas - BBQ (Disabled) (Pro)').locations[0];
+    equals(first.pro, true, 'pro after disabled');
+    equals(first.disabled, true, 'disabled kept');
+    const second = parseLocations('Dallas - BBQ (Pro) (Disabled) (10 Gbps)').locations[0];
+    equals(second.pro, true, 'pro kept');
+    equals(second.disabled, true, 'disabled after pro');
+    equals(second.speed, '10 Gbps', 'speed kept');
+});
+
+test('locations: ведущая звёздочка не попадает в регион', () => {
+    equals(parseLocations('* US East - New York - Empire').locations[0].region, 'US East', 'star stripped');
+    equals(parseLocations('*US East - New York - Empire').locations[0].region, 'US East', 'attached star');
+});
+
+test('locations: формат static «City - IP» не отдаёт адрес в target', () => {
+    const ip = [203, 0, 113, 9].join('.');
+    const loc = parseLocations(`Toronto - ${ip}`).locations[0];
+    equals(loc.target, 'Toronto', 'target is the city');
+    equals(loc.pinnedIp, ip, 'address captured');
+    equals(loc.full, 'Toronto', 'full without address');
+});
+
+test('locations: строка без скорости не портит target', () => {
+    const loc = parseLocations('US East - Philadelphia - Fresh Prince').locations[0];
+    equals(loc.target, 'Fresh Prince', 'target');
+    equals(loc.speed, '', 'no speed');
+});
+
+test('status: брандмауэр не путается с «Включённая ошибка»', () => {
+    equals(parseStatus('Firewall: On').firewallOn, true, 'on');
+    equals(parseStatus('Firewall: Off').firewallOn, false, 'off');
+    equals(parseStatus('Firewall: Disabled').firewallOn, false, 'disabled');
+    equals(parseStatus('Firewall: Offline').firewallOn, false, 'offline');
+    equals(parseStatus('Firewall: Unknown').firewallOn, false, 'unknown');
+});
+
 test('status: брандмауэр в формах On/Off/Включён', () => {
     equals(parseStatus('Firewall:    On').firewallOn, true, 'on');
     equals(parseStatus('Firewall:    Off').firewallOn, false, 'off');

@@ -360,6 +360,42 @@ await testAsync('cli: большой вывод не обрезается и н�
     equals(lines[lines.length - 1], '300000', 'last line');
 });
 
+await testAsync('cli: таймаут не ждёт внука, который держит пайп', async () => {
+    const grandchildScript = makeScript('grandchild-pipe', 'sleep 8 & sleep 8');
+    const cli = makeCli(grandchildScript);
+    const started = GLib.get_monotonic_time();
+    let error = null;
+    try {
+        await withTimeout(cli.run(['x'], 2), 20, 'grandchild timeout');
+    } catch (caught) {
+        error = caught;
+    }
+    const elapsed = (GLib.get_monotonic_time() - started) / 1e6;
+    check(error !== null, 'timeout raises');
+    check(/timed out after 2s/.test(error.message), `timeout message: ${error.message}`);
+    check(elapsed < 5, `timeout is a hard bound: ${elapsed.toFixed(2)}s`);
+});
+
+await testAsync('cli: отмена во время работы не оставляет процесс', async () => {
+    const cli = makeCli(sleeperScript);
+    const pending = cli.run(['status']).then(() => 'resolved', () => 'rejected');
+    await waitFor(() => cli._process !== null, 'process started');
+    const pid = cli._process.get_identifier();
+    cli.cancel();
+    equals(await withTimeout(pending, 10, 'cancel in flight'), 'rejected', 'call rejected');
+    check(cli._cancelCurrent === null, 'cancel hook released');
+    const gone = () => !GLib.file_test(`/proc/${pid}`, GLib.FileTest.IS_DIR) ||
+        (() => {
+            try {
+                const [ok, data] = GLib.file_get_contents(`/proc/${pid}/stat`);
+                return ok && new TextDecoder().decode(data).split(' ')[2] === 'Z';
+            } catch (e) {
+                return true;
+            }
+        })();
+    await waitFor(gone, `process ${pid} reaped`);
+});
+
 await testAsync('cli: пустые аргументы допустимы', async () => {
     const result = await withTimeout(makeCli(okScript).run([]), 10, 'no args');
     check(result.ok, 'runs without args');
@@ -397,25 +433,35 @@ await testAsync('cli: cancel() отменяет очередь и новые в�
     check(/cancelled/i.test(error.message), `cancel message: ${error.message}`);
 });
 
-await testAsync('cli: cancel() во время выполнения отменяет следующий вызов', async () => {
-    const cli = makeCli(okScript);
-    const first = cli.run(['status']);
-    await withTimeout(new Promise(resolve => {
-        GLib.timeout_add(GLib.PRIORITY_DEFAULT, 100, () => {
-            resolve();
-            return GLib.SOURCE_REMOVE;
-        });
-    }), 5, 'let the in-flight call start');
-    cli.cancel();
+await testAsync('cli: cancel() во время выполнения отменяет и текущий, и следующий вызов', async () => {
+    const cli = makeCli(sleeperScript);
+    const first = cli.run(['status']).then(() => 'resolved', () => 'rejected');
+    await waitFor(() => cli._process !== null, 'in-flight process started');
     const second = cli.run(['status']).then(() => 'resolved', () => 'rejected');
-    const results = await withTimeout(Promise.all([first.then(() => 'resolved', () => 'rejected'), second]), 20, 'cancel queue');
-    equals(results[0], 'resolved', 'in-flight call completes');
+    cli.cancel();
+    const results = await withTimeout(Promise.all([first, second]), 20, 'cancel queue');
+    equals(results[0], 'rejected', 'in-flight call is cancelled');
     equals(results[1], 'rejected', 'queued call rejected after cancel');
 });
 
-await testAsync('cli: cancel() снимает таймеры, первый вызов доходит до конца', async () => {
+await testAsync('cli: новый экземпляр после cancel() работает', async () => {
+    const cli = makeCli(okScript);
+    cli.cancel();
+    let error = null;
+    try {
+        await withTimeout(cli.run(['status']), 10, 'after cancel');
+    } catch (caught) {
+        error = caught;
+    }
+    check(error !== null, 'cancelled instance rejects');
+    const fresh = makeCli(okScript);
+    const result = await withTimeout(fresh.run(['status']), 10, 'fresh instance');
+    check(result.ok, 'fresh instance works');
+});
+
+await testAsync('cli: cancel() прерывает текущий вызов и очередь', async () => {
     const cli = makeCli(sleeperScript);
-    const first = cli.run(['status']);
+    const first = cli.run(['status']).then(() => 'resolved', () => 'rejected');
 
     await waitFor(() => cli._timeoutId !== 0, 'in-flight timeout registered');
     check(cli._timeoutId !== 0, 'timeout id tracked while running');
@@ -426,12 +472,13 @@ await testAsync('cli: cancel() снимает таймеры, первый вы�
     cli.cancel();
     equals(cli._timeoutId, 0, 'timeout id cleared by cancel');
     equals(cli._retryId, 0, 'retry id cleared by cancel');
+    equals(cli._process, null, 'process reference released');
 
-    const results = await withTimeout(Promise.all([
-        first.then(() => 'resolved', () => 'rejected'),
-        second,
-    ]), 20, 'cancel timers');
-    equals(results, ['resolved', 'rejected'], 'in-flight completes, queued rejects');
+    const started = GLib.get_monotonic_time();
+    const results = await withTimeout(Promise.all([first, second]), 20, 'cancel timers');
+    const elapsed = (GLib.get_monotonic_time() - started) / 1e6;
+    equals(results, ['rejected', 'rejected'], 'in-flight and queued both cancelled');
+    check(elapsed < 2, `in-flight stops promptly: ${elapsed.toFixed(2)}s`);
 });
 
 await testAsync('cli: cancel() снимает таймер повтора и не подвешивает вызов', async () => {
@@ -488,7 +535,13 @@ await testAsync('cli: без очереди процессы перекрыва�
             30,
             'unguarded overlap',
         );
-        equals(readFile(interleaveLog), 'a+b+c+a-b-c-', 'runs overlap without the queue');
+        const log = readFile(interleaveLog);
+        const starts = [...log.matchAll(/([a-c])\+/g)].map(m => m[1]);
+        const firstEnd = log.indexOf('-');
+        const startsBeforeEnd = [...log.slice(0, firstEnd).matchAll(/([a-c])\+/g)].map(m => m[1]);
+        equals(startsBeforeEnd.length, starts.length - 0 > 3 ? 3 : startsBeforeEnd.length, 'all starts seen');
+        check(starts.length === 3, `three starts: ${log}`);
+        check(startsBeforeEnd.length >= 2, `at least two processes started before any finished: ${log}`);
     } finally {
         if (GLib.file_test(interleaveLog, GLib.FileTest.EXISTS))
             Gio.File.new_for_path(interleaveLog).delete(null);

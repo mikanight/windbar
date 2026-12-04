@@ -99,6 +99,14 @@ test('mask: контроль — маскирование действитель
     equals(cidr, 'route [IP скрыт]/64', 'cidr keeps suffix');
 });
 
+test('mask: четырёхчастная версия маскируется по образцу, пробел сохраняется', () => {
+    equals(maskAddresses('build 2.25.8.1'), 'build [IP скрыт]', 'four-part version');
+    equals(maskAddresses('version 2.25.8'), 'version 2.25.8', 'three-part version kept');
+    const ip = v4(192, 0, 2, 33);
+    equals(maskAddresses(`IP: ${ip}`), 'IP: [IP скрыт]', 'space after label kept');
+    equals(maskAddresses('Module::bad'), 'Module::bad', 'non-address untouched');
+});
+
 test('mask: не-адрес в скобках остаётся', () => {
     equals(maskAddresses('[not-an-ip]'), '[not-an-ip]', 'not an ip');
     equals(maskAddresses('[2001:db8::1]'), '[IP скрыт]', 'bare bracketed ipv6');
