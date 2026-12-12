@@ -130,8 +130,16 @@ export function localFavoriteLocations(locations, favoriteKeys) {
     return [...local.values()];
 }
 
+function sameServer(location, locals) {
+    const city = location.city || location.region;
+    if (!city)
+        return false;
+    return locals.some(local => local.nickname === location.nickname &&
+        (local.city === city || local.region === city));
+}
+
 export function accountOnlyFavorites(favorites, localLocations, favoriteKeys) {
-    const known = new Set((localLocations ?? []).map(location => location.nickname));
+    const locals = localLocations ?? [];
     return (favorites ?? []).filter(location =>
-        !matchesFavorite(location, favoriteKeys) && !known.has(location.nickname));
+        !matchesFavorite(location, favoriteKeys) && !sameServer(location, locals));
 }

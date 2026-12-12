@@ -122,6 +122,11 @@ test('ui: подменю Windscribe не дублирует локации из 
     const parsedFav = parseLocations(['Warsaw - Vistula', 'Atlanta - Magic City'].join('\n')).locations;
     equals(accountOnlyFavorites(parsedFav, parsedLocal, new Set()).length, 0,
         'favourites list format is deduped');
+
+    const otherRegion = parseLocations('Europe - X - Tokyo').locations;
+    const accountTokyo = parseLocations('Tokyo').locations;
+    equals(accountOnlyFavorites(accountTokyo, otherRegion, new Set()).length, 1,
+        'one-part favourite is not hidden by nickname');
 });
 
 test('ui: shouldShowError удерживает сообщение только в окне', () => {

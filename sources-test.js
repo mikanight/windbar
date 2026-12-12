@@ -232,8 +232,12 @@ test('sources: опрос статуса защищён от повторног�
     const text = readText('extension.js');
     const refresh = methodBody(text, '_refresh');
     check(refresh !== '', '_refresh found');
-    check(/if \(this\._refreshing\) \{[\s\S]{0,80}return;/.test(refresh), '_refresh guards re-entry');
-    check(refresh.includes('this._refreshQueued = true'), '_refresh queues a skipped refresh');
+    check(/if \(this\._refreshing\) \{[\s\S]{0,200}return;/.test(refresh), '_refresh guards re-entry');
+    check(refresh.includes('this._refreshQueued ='), '_refresh queues a skipped refresh');
+    check(refresh.includes('_serviceActive()'), '_refresh checks the service');
+    check(/this\._refresh\(true\)/.test(text), 'timer poll passes the timer flag');
+    check(!methodBody(text, '_loadLocations').includes('_serviceActive'),
+        'menu loads locations without the service guard');
     check(refresh.includes('this._refreshing = true'), '_refresh sets the re-entry flag');
     check(/finally \{\s*this\._refreshing = false;/.test(refresh), '_refresh resets the flag in finally');
     check(refresh.includes('this._pollFailures += 1'), '_refresh counts consecutive failures');

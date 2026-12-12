@@ -103,7 +103,7 @@ function isEmptyListLine(line) {
 
 function isPinnedAddress(value) {
     return /^(?:\d{1,3}\.){3}\d{1,3}$/.test(value) ||
-        (/^[0-9a-f:]+$/i.test(value) && value.includes(':'));
+        (/^[0-9a-f:]+$/i.test(value) && (value.match(/:/g) || []).length >= 2);
 }
 
 function stripLocationSuffixes(raw) {
@@ -210,8 +210,9 @@ export function parseLocations(output) {
     let best = null;
 
     for (const line of lines) {
-        if (isBestLine(line)) {
-            const entry = bestLocationEntry(line);
+        const clean = line.replace(/^[*\s]+/, '');
+        if (isBestLine(clean)) {
+            const entry = bestLocationEntry(clean);
             if (!best)
                 best = entry;
             else if (!best.speed && entry.speed)
@@ -219,7 +220,7 @@ export function parseLocations(output) {
             continue;
         }
 
-        const location = parseLocationLine(line);
+        const location = parseLocationLine(clean);
         if (location)
             locations.push(location);
     }

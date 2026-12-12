@@ -192,6 +192,18 @@ test('locations: Pro и Disabled не перетирают друг друга',
     equals(second.speed, '10 Gbps', 'speed kept');
 });
 
+test('locations: звёздочка перед Best Location не создаёт локацию', () => {
+    const parsed = parseLocations('*Best Location - Vistula (10 Gbps)');
+    check(parsed.best !== null, 'best recognised');
+    equals(parsed.locations.length, 0, 'no phantom location');
+});
+
+test('locations: «City - ab:cd» не считается адресом', () => {
+    const loc = parseLocations('Warsaw - ab:cd').locations[0];
+    equals(loc.pinnedIp, '', 'not pinned');
+    equals(loc.target, 'ab:cd', 'kept as nickname');
+});
+
 test('locations: ведущая звёздочка не попадает в регион', () => {
     equals(parseLocations('* US East - New York - Empire').locations[0].region, 'US East', 'star stripped');
     equals(parseLocations('*US East - New York - Empire').locations[0].region, 'US East', 'attached star');

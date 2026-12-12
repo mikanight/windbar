@@ -47,7 +47,7 @@ export default class WindbarExtension extends Extension {
         this._firewallPending = 0;
         this._loadingLocations = false;
         this._refreshing = false;
-        this._refreshQueued = false;
+        this._refreshQueued = null;
         this._pollFailures = 0;
         this._errorUntil = 0;
         this._settingsIds = [];
@@ -111,7 +111,7 @@ export default class WindbarExtension extends Extension {
         this._busy = false;
         this._loadingLocations = false;
         this._refreshing = false;
-        this._refreshQueued = false;
+        this._refreshQueued = null;
         this._pollFailures = 0;
         this._firewallSyncing = false;
         this._firewallPending = 0;
@@ -219,7 +219,7 @@ export default class WindbarExtension extends Extension {
             GLib.PRIORITY_DEFAULT,
             clampPollInterval(this._settings.get_int('poll-interval')),
             () => {
-                this._refresh();
+                this._refresh(true);
                 return GLib.SOURCE_CONTINUE;
             },
         );
@@ -286,12 +286,14 @@ export default class WindbarExtension extends Extension {
         this._button.menu.addMenuItem(this._refreshItem);
     }
 
-    async _refresh() {
+    async _refresh(fromTimer = false) {
         if (this._destroyed || !this._statusItem)
             return;
 
         if (this._refreshing) {
-            this._refreshQueued = true;
+            this._refreshQueued = this._refreshQueued === null
+                ? fromTimer
+                : this._refreshQueued && fromTimer;
             return;
         }
 
@@ -305,7 +307,7 @@ export default class WindbarExtension extends Extension {
                 return;
             }
 
-            if (!await this._serviceActive()) {
+            if (fromTimer && !await this._serviceActive()) {
                 this._resetToDisconnected('Windscribe не запущен');
                 return;
             }
@@ -333,10 +335,10 @@ export default class WindbarExtension extends Extension {
             this._renderStatus();
         } finally {
             this._refreshing = false;
-            if (this._refreshQueued) {
-                this._refreshQueued = false;
-                this._refresh();
-            }
+            const queued = this._refreshQueued;
+            this._refreshQueued = null;
+            if (queued !== null)
+                this._refresh(queued);
         }
     }
 
@@ -356,7 +358,8 @@ export default class WindbarExtension extends Extension {
                 try {
                     resolve(source.wait_check_finish(result));
                 } catch (error) {
-                    resolve(false);
+                    const code = source.get_if_exited() ? source.get_exit_status() : 0;
+                    resolve(code !== 3);
                 }
             });
         });
@@ -378,8 +381,6 @@ export default class WindbarExtension extends Extension {
 
     async _loadLocations() {
         if (this._destroyed || this._loadingLocations || !this._installed)
-            return;
-        if (!await this._serviceActive())
             return;
 
         this._loadingLocations = true;
