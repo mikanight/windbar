@@ -197,6 +197,12 @@ test('locations: ведущая звёздочка не попадает в ре
     equals(parseLocations('*US East - New York - Empire').locations[0].region, 'US East', 'attached star');
 });
 
+test('locations: короткое число не считается адресом', () => {
+    const loc = parseLocations('Warsaw - 1.2').locations[0];
+    equals(loc.pinnedIp, '', 'not a pinned address');
+    equals(loc.target, '1.2', 'kept as nickname');
+});
+
 test('locations: формат static «City - IP» не отдаёт адрес в target', () => {
     const ip = [203, 0, 113, 9].join('.');
     const loc = parseLocations(`Toronto - ${ip}`).locations[0];

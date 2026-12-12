@@ -87,8 +87,6 @@ test('sources: рабочие модули не логируют в систем
     for (const file of ['extension.js', 'cli.js', 'parser.js', 'prefs.js',
         'ui-model.js', 'constants.js']) {
         let text = readText(file);
-        if (file === 'parser.js')
-            text = text.split('if (readMode(import.meta.url))')[0];
         text = text.replace(/'(?:\\.|[^'\\])*'/g, "''").replace(/"(?:\\.|[^"\\])*"/g, '""');
         text = text.replace(/^\s*\/\/.*$/gm, '');
         const match = text.match(pattern);
@@ -234,7 +232,8 @@ test('sources: опрос статуса защищён от повторног�
     const text = readText('extension.js');
     const refresh = methodBody(text, '_refresh');
     check(refresh !== '', '_refresh found');
-    check(/if \(this\._refreshing\)\s*\n\s*return;/.test(refresh), '_refresh guards re-entry');
+    check(/if \(this\._refreshing\) \{[\s\S]{0,80}return;/.test(refresh), '_refresh guards re-entry');
+    check(refresh.includes('this._refreshQueued = true'), '_refresh queues a skipped refresh');
     check(refresh.includes('this._refreshing = true'), '_refresh sets the re-entry flag');
     check(/finally \{\s*this\._refreshing = false;/.test(refresh), '_refresh resets the flag in finally');
     check(refresh.includes('this._pollFailures += 1'), '_refresh counts consecutive failures');

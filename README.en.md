@@ -132,8 +132,9 @@ Windbar reads connection details from the locally installed `windscribe-cli`.
 It does not save the VPN IP in GSettings or send it to a Windbar service; the IP
 is shown in the status menu only while connected.
 
-Every `windscribe-cli` message shown in the menu is filtered before display:
-IPv4 and IPv6 addresses are replaced with `[IP скрыт]`. This covers plain and
+Error messages from `windscribe-cli` are filtered before display: IPv4 and
+IPv6 addresses are replaced with `[IP скрыт]`. The IP in the status line is
+shown on purpose while a connection is active. This covers plain and
 bracketed addresses with ports, IPv4-mapped IPv6, addresses with a `%zone`
 suffix, addresses behind an `IP`/`IPv4`/`IPv6` label, and addresses in CIDR
 notation. For a CIDR the address is masked and the prefix length stays. The
@@ -167,7 +168,7 @@ Run the full test suite from the repository root:
 
 The suite covers:
 
-- `parser.js --self-test` and `parser-test.js` — status and location parsing;
+- `parser-test.js` — status and location parsing;
 - `mask-test.js` — IP masking, including negative cases and control checks;
 - `sources-test.js` — static audit of packaging, settings writes, CLI commands
   and lifecycle;

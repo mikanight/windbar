@@ -83,6 +83,14 @@ test('mask: время, версия, MAC, UUID и host:port не маскиру
     equals(maskAddresses('host:8080'), 'host:8080', 'host');
 });
 
+test('mask: IPv6 перед двоеточием, дефисом и в конце', () => {
+    const addr = v6('2001', 'db8', '', '1');
+    equals(maskAddresses(`connect to ${addr}: refused`), 'connect to [IP скрыт]: refused', 'colon');
+    equals(maskAddresses(`peer ${addr}-wg0 down`), 'peer [IP скрыт]-wg0 down', 'dash');
+    equals(maskAddresses(v6('2001', 'db8', '', '')), '[IP скрыт]', 'address ending with ::');
+    equals(maskAddresses('Module::bad'), 'Module::bad', 'not an address');
+});
+
 test('mask: контроль — маскирование действительно активно', () => {
     const ip = v4(10, 30, 0, 0);
     const v6addr = v6('2001', 'db8', '', '7');

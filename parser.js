@@ -102,7 +102,8 @@ function isEmptyListLine(line) {
 }
 
 function isPinnedAddress(value) {
-    return /^[0-9A-Za-z:._%\-]+$/.test(value) && /[.:]/.test(value);
+    return /^(?:\d{1,3}\.){3}\d{1,3}$/.test(value) ||
+        (/^[0-9a-f:]+$/i.test(value) && value.includes(':'));
 }
 
 function stripLocationSuffixes(raw) {
@@ -224,82 +225,4 @@ export function parseLocations(output) {
     }
 
     return {best, locations};
-}
-
-export function readMode(output) {
-    if (/usage:.*--cover/i.test(output))
-        return 'cover';
-    if (/usage:.*--self-test/i.test(output))
-        return 'embedded';
-    return 'none';
-}
-
-if (readMode(import.meta.url)) {
-    const failures = [];
-    const check = (condition, message) => {
-        if (!condition)
-            failures.push(message);
-    };
-
-    const status = parseStatus([
-        '{"tm": "x", "lvl": "info", "mod": "cli", "msg": "=== Started ==="}',
-        'Состояние подключения: Подключено: Warsaw - Vistula',
-        'Состояние входа: Выполнен вход',
-        'Состояние брандмауэра: Вкл.',
-        'Протокол: WireGuard:443',
-        'IP-адрес VPN: [скрыто]',
-    ].join('\n'));
-
-    check(status.connected, 'status: connected');
-    check(status.loggedIn, 'status: logged in');
-    check(status.firewallOn, 'status: firewall on');
-    check(status.location === 'Warsaw - Vistula', 'status: location');
-    check(status.protocol === 'WireGuard:443', 'status: protocol');
-    check(status.ip === '[скрыто]', 'status: ip');
-
-    const disconnected = parseStatus([
-        'Состояние подключения: Отключено',
-        'Состояние брандмауэра: Выкл.',
-        'Публичный IP: [скрыто]',
-    ].join('\n'));
-    check(!disconnected.connected, 'status: disconnected');
-    check(!disconnected.firewallOn, 'status: firewall off');
-    check(disconnected.ip === '', 'status: public ip is not exposed while disconnected');
-
-    check(!parseStatus('Connection state: Not connected').connected, 'status: en disconnected');
-    check(!parseStatus('Login state: Not logged in').loggedIn, 'status: en logged out');
-    check(!parseStatus('Состояние входа: Не выполнен вход').loggedIn, 'status: ru logged out');
-
-    const list = parseLocations([
-        'Best Location - Vistula (10 Гбит/с)',
-        'US Central - Atlanta - Magic City (10 Гбит/с)',
-        'Best Location',
-        'Europe - Poland - Warsaw - Vistula (12 ms)',
-        'North America - USA - New York - Manhattan (90 ms)',
-        'Asia - Japan - Tokyo (150 ms)',
-    ].join('\n'));
-
-    check(list.best !== null, 'locations: best found after header');
-    check(list.locations.length === 4, 'locations: count excludes best');
-    check(list.locations[0].region === 'US Central', 'locations: region');
-    check(list.locations[0].city === 'Atlanta', 'locations: city');
-    check(list.locations[0].target === 'Magic City', 'locations: nickname target');
-    check(list.locations[0].speed === '10 Гбит/с', 'locations: speed');
-    check(list.locations[1].region === 'Europe', 'locations: three-part region');
-    check(list.locations[1].city === 'Poland', 'locations: three-part city');
-    check(list.locations[1].target === 'Warsaw - Vistula', 'locations: three-part target');
-    check(list.locations[3].target === 'Tokyo', 'locations: two-part target');
-
-    check(parseLocations('Нет локаций.').locations.length === 0, 'locations: ru empty list');
-    check(parseLocations('No locations').locations.length === 0, 'locations: en empty list');
-    check(parseLocations('Нет избранного.').locations.length === 0, 'locations: ru empty favorites');
-    check(parseLocations('No favorites').locations.length === 0, 'locations: en empty favorites');
-
-    if (failures.length > 0) {
-        for (const failure of failures)
-            printerr(`FAIL ${failure}`);
-        throw new Error(`parser self-test failed: ${failures.length} check(s)`);
-    }
-
-    print('parser self-test OK');
 }

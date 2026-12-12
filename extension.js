@@ -47,6 +47,7 @@ export default class WindbarExtension extends Extension {
         this._firewallPending = 0;
         this._loadingLocations = false;
         this._refreshing = false;
+        this._refreshQueued = false;
         this._pollFailures = 0;
         this._errorUntil = 0;
         this._settingsIds = [];
@@ -110,6 +111,7 @@ export default class WindbarExtension extends Extension {
         this._busy = false;
         this._loadingLocations = false;
         this._refreshing = false;
+        this._refreshQueued = false;
         this._pollFailures = 0;
         this._firewallSyncing = false;
         this._firewallPending = 0;
@@ -288,8 +290,10 @@ export default class WindbarExtension extends Extension {
         if (this._destroyed || !this._statusItem)
             return;
 
-        if (this._refreshing)
+        if (this._refreshing) {
+            this._refreshQueued = true;
             return;
+        }
 
         this._refreshing = true;
         try {
@@ -298,6 +302,11 @@ export default class WindbarExtension extends Extension {
 
             if (!this._installed) {
                 this._resetToDisconnected('windscribe-cli не найден');
+                return;
+            }
+
+            if (!await this._serviceActive()) {
+                this._resetToDisconnected('Windscribe не запущен');
                 return;
             }
 
@@ -311,7 +320,7 @@ export default class WindbarExtension extends Extension {
                 if (this._destroyed || !this._statusItem)
                     return;
                 this._pollFailures += 1;
-                this._showError(`Windscribe: ${this._shortError(error)}`);
+                this._showError(`Windscribe: ${shortError(error)}`);
                 if (this._pollFailures >= MAX_CONSECUTIVE_POLL_FAILURES) {
                     this._pollFailures = 0;
                     this._resetToDisconnected(this._statusItem.label.text);
@@ -324,7 +333,33 @@ export default class WindbarExtension extends Extension {
             this._renderStatus();
         } finally {
             this._refreshing = false;
+            if (this._refreshQueued) {
+                this._refreshQueued = false;
+                this._refresh();
+            }
         }
+    }
+
+    _serviceActive() {
+        return new Promise(resolve => {
+            let process;
+            try {
+                process = Gio.Subprocess.new(
+                    ['systemctl', '--user', 'is-active', '--quiet', 'windscribe'],
+                    Gio.SubprocessFlags.NONE,
+                );
+            } catch (error) {
+                resolve(true);
+                return;
+            }
+            process.wait_check_async(null, (source, result) => {
+                try {
+                    resolve(source.wait_check_finish(result));
+                } catch (error) {
+                    resolve(false);
+                }
+            });
+        });
     }
 
     _resetToDisconnected(message) {
@@ -343,6 +378,8 @@ export default class WindbarExtension extends Extension {
 
     async _loadLocations() {
         if (this._destroyed || this._loadingLocations || !this._installed)
+            return;
+        if (!await this._serviceActive())
             return;
 
         this._loadingLocations = true;
@@ -364,23 +401,22 @@ export default class WindbarExtension extends Extension {
                 locationsError = error;
             }
 
-            let favoritesOk = false;
             if (locationsOk) {
                 try {
                     const favorites = await this._cli.run(['locations', 'fav']);
                     if (this._destroyed)
                         return;
                     this._favorites = parseLocations(favorites.stdout).locations;
-                    favoritesOk = true;
                 } catch (error) {
                     if (this._destroyed)
                         return;
+                    this._showError(`Не удалось загрузить избранное: ${shortError(error)}`);
                 }
             }
 
             if (this._destroyed)
                 return;
-            this._locationsLoaded = locationsOk && favoritesOk;
+            this._locationsLoaded = locationsOk;
             if (locationsOk) {
                 this._rebuildLocations();
                 this._rebuildFavorites();
@@ -413,7 +449,7 @@ export default class WindbarExtension extends Extension {
             }
         } catch (error) {
             if (!this._destroyed)
-                this._showError(`Ошибка: ${this._shortError(error)}`);
+                this._showError(`Ошибка: ${shortError(error)}`);
         } finally {
             this._busy = false;
         }
@@ -443,7 +479,7 @@ export default class WindbarExtension extends Extension {
             succeeded = true;
         } catch (error) {
             if (!this._destroyed)
-                this._showError(`Ошибка: ${this._shortError(error)}`);
+                this._showError(`Ошибка: ${shortError(error)}`);
         } finally {
             this._busy = false;
         }
@@ -468,7 +504,7 @@ export default class WindbarExtension extends Extension {
             await this._cli.run(['firewall', on ? 'on' : 'off']);
         } catch (error) {
             if (!this._destroyed)
-                this._showError(`Ошибка: ${this._shortError(error)}`);
+                this._showError(`Ошибка: ${shortError(error)}`);
         } finally {
             this._firewallPending = Math.max(0, this._firewallPending - 1);
         }
@@ -501,7 +537,7 @@ export default class WindbarExtension extends Extension {
             await this._cli.run(args);
         } catch (error) {
             if (!this._destroyed && this._statusItem)
-                this._showError(`Ошибка: ${this._shortError(error)}`);
+                this._showError(`Ошибка: ${shortError(error)}`);
         } finally {
             this._busy = false;
         }
@@ -712,9 +748,5 @@ export default class WindbarExtension extends Extension {
             return;
         this._statusItem.label.text = message;
         this._errorUntil = GLib.get_monotonic_time() + ERROR_VISIBLE_MS * 1000;
-    }
-
-    _shortError(error) {
-        return shortError(error);
     }
 }

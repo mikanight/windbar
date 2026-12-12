@@ -130,12 +130,8 @@ export function localFavoriteLocations(locations, favoriteKeys) {
     return [...local.values()];
 }
 
-export function accountFavoriteLocations(favorites, favoriteKeys) {
-    return (favorites ?? []).filter(location => !matchesFavorite(location, favoriteKeys));
-}
-
 export function accountOnlyFavorites(favorites, localLocations, favoriteKeys) {
-    const known = new Set((localLocations ?? []).map(location => favoriteKey(location)));
+    const known = new Set((localLocations ?? []).map(location => location.nickname));
     return (favorites ?? []).filter(location =>
-        !matchesFavorite(location, favoriteKeys) && !known.has(favoriteKey(location)));
+        !matchesFavorite(location, favoriteKeys) && !known.has(location.nickname));
 }

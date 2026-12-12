@@ -6,10 +6,6 @@ export const CONNECT_TIMEOUT_SECONDS = 180;
 const RETRY_DELAY_MS = 500;
 const MAX_RETRIES = 3;
 
-export const DEFAULT_RETRY_DELAY_MS = RETRY_DELAY_MS;
-export const DEFAULT_MAX_RETRIES = MAX_RETRIES;
-export const DEFAULT_TIMEOUT_SECONDS = COMMAND_TIMEOUT_SECONDS;
-
 const ADDRESS_RUN = /[0-9A-Za-z:._%\-]+/g;
 const BRACKETED_ADDRESS = /\[([0-9A-Za-z:._%\-]+)\](?::\d{1,5})?/g;
 const PREFIX_ADDRESS = /\b(IPv6|IPv4|IP):\s*([0-9A-Za-z:._%\-]+)/gi;
@@ -41,11 +37,23 @@ function maskAddressRun(run) {
         return run;
 
     const {core, trailing} = splitTrailing(run);
-
-    if (!core.includes(':') || !isIpAddress(core))
+    if (!core.includes(':'))
         return run;
 
-    return `[IP скрыт]${trailing}`;
+    if (isIpAddress(core))
+        return `[IP скрыт]${trailing}`;
+
+    if (core.endsWith(':') && isIpAddress(core.slice(0, -1)))
+        return `[IP скрыт]:${trailing}`;
+
+    const edge = core.search(/[-_][^-_]*$/);
+    if (edge > 0) {
+        const head = core.slice(0, edge);
+        if (head.includes(':') && isIpAddress(head))
+            return `[IP скрыт]${core.slice(edge)}${trailing}`;
+    }
+
+    return run;
 }
 
 export function maskAddresses(message) {
@@ -170,7 +178,6 @@ export class WindscribeCli {
             let settled = false;
             let timedOut = false;
             let cancelled = false;
-            const started = GLib.get_monotonic_time();
             this._process = process;
             this._cancelCurrent = () => {
                 if (settled)
@@ -207,10 +214,6 @@ export class WindscribeCli {
                     if (settled)
                         return GLib.SOURCE_REMOVE;
                     timedOut = true;
-                    const elapsed = Math.max(
-                        timeoutSeconds,
-                        Math.round((GLib.get_monotonic_time() - started) / 1e6),
-                    );
                     const error = new Error(maskAddresses(
                         `windscribe-cli timed out after ${timeoutSeconds}s`,
                     ));

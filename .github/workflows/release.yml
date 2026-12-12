@@ -19,9 +19,6 @@ jobs:
           sudo apt-get update
           sudo apt-get install -y gjs libglib2.0-bin
 
-      - name: Parser self-test
-        run: gjs -m parser.js --self-test
-
       - name: Parser tests
         run: gjs -m parser-test.js
 

@@ -56,7 +56,7 @@ console.log('status:', parsed.connected ? 'connected' : 'disconnected', '|', par
 
 const locations = await cli.run(['locations']);
 const list = parseLocations(locations.stdout);
-check(list.locations.length > 0, 'locations: list is not empty');
+check(list.locations.length > 0 || parsed.loggedIn === false, 'locations: list is not empty when logged in');
 check(list.locations.every(location => location.target !== ''), 'locations: every location has a target');
 console.log(`locations: ${list.locations.length}, best: ${list.best ? 'yes' : 'no'}`);
 

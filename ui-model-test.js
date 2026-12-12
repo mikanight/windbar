@@ -18,7 +18,6 @@ import {
     formatLocationLabel,
     groupLocationsByRegion,
     localFavoriteLocations,
-    accountFavoriteLocations,
     accountOnlyFavorites,
     favoriteKey,
     isLocationAvailable,
@@ -26,6 +25,7 @@ import {
     shouldShowError,
     ERROR_VISIBLE_MS,
 } from './ui-model.js';
+import {parseLocations} from './parser.js';
 import {createRunner} from './test-helpers.js';
 
 const runner = createRunner();
@@ -99,10 +99,10 @@ test('ui: избранное находится при смене языка', (
     const en = {full: 'Best Location - Vistula', nickname: 'Vistula', city: '', target: 'Vistula'};
     const keys = new Set([favoriteKey(ru)]);
     equals(localFavoriteLocations([en], keys).length, 1, 'local favourite survives language change');
-    equals(accountFavoriteLocations([en], keys).length, 0, 'no duplicate in account favourites');
+    equals(accountOnlyFavorites([en], [], keys).length, 0, 'no duplicate in account favourites');
     const legacy = new Set([ru.full]);
     equals(localFavoriteLocations([ru], legacy).length, 1, 'legacy full key still works');
-    equals(accountFavoriteLocations([ru], legacy).length, 0, 'legacy key suppresses duplicate');
+    equals(accountOnlyFavorites([ru], [], legacy).length, 0, 'legacy key suppresses duplicate');
 });
 
 test('ui: подменю Windscribe не дублирует локации из списка', () => {
@@ -114,6 +114,14 @@ test('ui: подменю Windscribe не дублирует локации из 
     equals(accountOnlyFavorites(favorites, local, new Set()).length, 0, 'no duplicates');
     equals(accountOnlyFavorites(favorites, [local[0]], new Set()).length, 1, 'missing one shown');
     equals(accountOnlyFavorites(favorites, [], new Set()).length, 2, 'all shown without list');
+
+    const parsedLocal = parseLocations([
+        'Poland - Warsaw - Vistula',
+        'US Central - Atlanta - Magic City',
+    ].join('\n')).locations;
+    const parsedFav = parseLocations(['Warsaw - Vistula', 'Atlanta - Magic City'].join('\n')).locations;
+    equals(accountOnlyFavorites(parsedFav, parsedLocal, new Set()).length, 0,
+        'favourites list format is deduped');
 });
 
 test('ui: shouldShowError удерживает сообщение только в окне', () => {
@@ -262,17 +270,6 @@ test('ui: локальное избранное фильтрует по набо
     const local = localFavoriteLocations(locations, keys);
     equals(local.map(item => item.full), ['Asia - Japan - Tokyo'], 'only favourites');
     equals(localFavoriteLocations(null, keys).length, 0, 'null locations');
-});
-
-test('ui: аккаунтное избранное исключает локально закреплённые', () => {
-    const favorites = [
-        {full: 'Asia - Japan - Tokyo'},
-        {full: 'US East - Boston - Harvard'},
-    ];
-    const keys = new Set(['Asia - Japan - Tokyo']);
-    const account = accountFavoriteLocations(favorites, keys);
-    equals(account.map(item => item.full), ['US East - Boston - Harvard'], 'filtered');
-    equals(accountFavoriteLocations(null, keys).length, 0, 'null favourites');
 });
 
 runner.finish('ui');

@@ -7,9 +7,6 @@ run_test() {
     gjs -m "$1"
 }
 
-echo '== parser self-test =='
-gjs -m parser.js --self-test
-
 run_test parser-test.js
 run_test mask-test.js
 run_test sources-test.js

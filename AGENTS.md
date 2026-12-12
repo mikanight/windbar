@@ -23,7 +23,7 @@ dependencies. It is independent of the official Windscribe GUI.
 - `cli.js` — serialized `Gio.Subprocess` calls, timeout and busy-command retries.
 - Both `windscribe-cli` output formats are supported: 2.24.x labels and the
   padded `Login:` / `Connection:` / `IP:` table since 2.25.7.
-- `parser.js` — Russian/English status and location parsing, with self-tests.
+- `parser.js` — Russian/English status and location parsing.
 - `ui-model.js` — pure UI decisions and interval bounds, free of shell imports.
 - `constants.js` — protocol keys and panel-position keys with their labels.
 - `prefs.js` — GTK4/Adwaita preferences.
@@ -54,14 +54,14 @@ dependencies. It is independent of the official Windscribe GUI.
 
 ## Verification
 
-Run the parser self-test and, when available, the live CLI smoke test:
+Run the full test suite:
 
 ```bash
 ./test.sh
 ```
 
 The live test requires an installed, authenticated, usable `windscribe-cli`.
-The parser self-test does not require a Windscribe account.
+The offline tests do not require a Windscribe account.
 
 Check schema and extension packaging with:
 
