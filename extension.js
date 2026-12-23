@@ -143,6 +143,7 @@ export default class WindbarExtension extends Extension {
         this._firewallItem = null;
         this._rotateItem = null;
         this._pinItem = null;
+        this._unpinItem = null;
         this._loginItem = null;
         this._refreshItem = null;
         this._status = null;
@@ -270,6 +271,11 @@ export default class WindbarExtension extends Extension {
         this._pinItem.connect('activate', () => this._pinIp());
         this._button.menu.addMenuItem(this._pinItem);
 
+        this._unpinItem = new PopupMenu.PopupMenuItem('Открепить текущий IP');
+        this._unpinItem.visible = false;
+        this._unpinItem.connect('activate', () => this._unpinIp());
+        this._button.menu.addMenuItem(this._unpinItem);
+
         this._loginItem = new PopupMenu.PopupMenuItem('Скопировать команду входа');
         this._loginItem.visible = false;
         this._loginItem.connect('activate', () => this._copyLoginCommand());
@@ -373,6 +379,7 @@ export default class WindbarExtension extends Extension {
         this._toggleItem.label.text = 'Подключить';
         this._rotateItem.visible = false;
         this._pinItem.visible = false;
+        this._unpinItem.visible = false;
         this._loginItem.visible = false;
         this._icon.gicon = this._disconnectedIcon;
         if (message)
@@ -521,6 +528,15 @@ export default class WindbarExtension extends Extension {
 
     async _pinIp() {
         await this._runAction(['ip', 'fav'], 'Закрепление IP…');
+    }
+
+    async _unpinIp() {
+        const ip = this._status?.ip;
+        if (!ip) {
+            this._showError('Нет IP для открепления');
+            return;
+        }
+        await this._runAction(['ip', 'unfav', ip], 'Открепление IP…');
     }
 
     async _runAction(args, busyText) {
@@ -723,6 +739,7 @@ export default class WindbarExtension extends Extension {
         }
         this._rotateItem.visible = shouldShowRotate(status);
         this._pinItem.visible = shouldShowRotate(status);
+        this._unpinItem.visible = shouldShowRotate(status);
         this._loginItem.visible = shouldShowLogin(status);
         this._icon.gicon = iconKind(status) === 'connected'
             ? this._connectedIcon

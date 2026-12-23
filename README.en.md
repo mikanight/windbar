@@ -28,7 +28,7 @@ independent project and is not affiliated with Windscribe.
 - Windscribe account favorites in a separate submenu;
 - firewall on/off control;
 - protocol selection: Auto, WireGuard, OpenVPN UDP/TCP, Stealth and WStunnel;
-- IP rotation and current IP pinning when supported by the account;
+- IP rotation plus pinning and unpinning the current IP when supported by the account;
 - clear states for a missing CLI or an unauthenticated account;
 - error messages that stay visible for a few seconds instead of being
   overwritten by the next status poll;
@@ -43,7 +43,7 @@ independent project and is not affiliated with Windscribe.
 - `windscribe-cli` installed and available in `PATH`;
 - a completed `windscribe-cli login`.
 
-Tested against `windscribe-cli` 2.24.12 and 2.25.8. Both output formats are
+Tested against `windscribe-cli` 2.24.12, 2.25.8 and 2.26.9. Both output formats are
 parsed: the older `Состояние подключения:` / `Connection state:` labels and the
 padded `Login:` / `Connection:` / `IP:` table introduced in 2.25.7.
 

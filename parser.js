@@ -21,7 +21,7 @@ function findValue(lines, labels) {
 
 function isOn(value) {
     const text = String(value ?? '').trim();
-    return /^(?:вкл\.?|включ[её]н[аоы]?|on|enabled)(?![\p{L}\p{N}_])/iu.test(text);
+    return /^(?:вкл\.?|включ[её]н[аоы]?|on|enabled|always\s+on|всегда\s+вкл\.?)(?![\p{L}\p{N}_])/iu.test(text);
 }
 
 export function parseStatus(output) {

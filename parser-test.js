@@ -237,6 +237,12 @@ test('status: брандмауэр не путается с «Включённа
     equals(parseStatus('Firewall: Unknown').firewallOn, false, 'unknown');
 });
 
+test('status: брандмауэр Always On считается включённым', () => {
+    equals(parseStatus('Firewall:    Always On').firewallOn, true, 'english');
+    equals(parseStatus('Состояние брандмауэра: Всегда вкл.').firewallOn, true, 'russian');
+    equals(parseStatus('Firewall:    Always Off').firewallOn, false, 'always off');
+});
+
 test('status: брандмауэр в формах On/Off/Включён', () => {
     equals(parseStatus('Firewall:    On').firewallOn, true, 'on');
     equals(parseStatus('Firewall:    Off').firewallOn, false, 'off');

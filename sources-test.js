@@ -281,19 +281,21 @@ test('sources: загрузка локаций не запускается бе�
 test('sources: команды ip проверяются полностью, включая второй аргумент', () => {
     const text = readText('extension.js');
     const allowedSub = {
-        ip: new Set(['rotate', 'fav']),
+        ip: new Set(['rotate', 'fav', 'unfav']),
         locations: new Set(['fav']),
     };
     const seen = new Set();
-    for (const match of text.matchAll(/\['(ip|locations)', '([a-z]+)'\]/g)) {
+    for (const match of text.matchAll(/\['(ip|locations)', '([a-z]+)'/g)) {
         const [, command, sub] = match;
         check(allowedSub[command].has(sub), `unexpected subcommand: ${command} ${sub}`);
         seen.add(`${command} ${sub}`);
     }
     check(seen.has('ip rotate'), 'ip rotate present');
     check(seen.has('ip fav'), 'ip fav present');
+    check(seen.has('ip unfav'), 'ip unfav present');
     check(methodBody(text, '_rotateIp').includes("['ip', 'rotate']"), '_rotateIp uses ip rotate');
     check(methodBody(text, '_pinIp').includes("['ip', 'fav']"), '_pinIp uses ip fav');
+    check(methodBody(text, '_unpinIp').includes("['ip', 'unfav', ip]"), '_unpinIp uses ip unfav');
 });
 
 test('sources: все CLI-команды соответствуют документации windscribe-cli', () => {
