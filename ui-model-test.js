@@ -1,5 +1,6 @@
 import {
     PROTOCOLS,
+    KEY_LIMITS,
     PANEL_POSITIONS,
     isKnownPanelPosition,
 } from './constants.js';
@@ -57,6 +58,13 @@ test('constants: протоколы уникальны и содержат auto'
     check(keys.includes('wireguard'), 'wireguard present');
     for (const [, label] of PROTOCOLS)
         check(typeof label === 'string' && label.length > 0, 'protocol label');
+});
+
+test('constants: лимит ключей содержит keep и delete', () => {
+    const keys = KEY_LIMITS.map(([key]) => key);
+    equals(keys, ['keep', 'delete'], 'key limit values');
+    for (const [, label] of KEY_LIMITS)
+        check(typeof label === 'string' && label.length > 0, 'key limit label');
 });
 
 test('constants: позиции панели и валидация', () => {

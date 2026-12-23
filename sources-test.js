@@ -153,7 +153,7 @@ test('sources: metadata соответствует схеме и Shell 50/51', (
 
 test('sources: схема содержит все используемые ключи', () => {
     const schema = readText('schemas/org.gnome.shell.extensions.windbar.gschema.xml');
-    for (const key of ['poll-interval', 'default-protocol', 'favorite-locations', 'panel-position']) {
+    for (const key of ['poll-interval', 'default-protocol', 'key-limit', 'favorite-locations', 'panel-position']) {
         check(schema.includes(`name="${key}"`), `schema key ${key}`);
     }
     equals((schema.match(/<schema id=/g) || []).length, 1, 'single schema');
@@ -302,7 +302,7 @@ test('sources: все CLI-команды соответствуют докуме
     const text = readText('extension.js');
     check(!/\.run\(\s*\['connect'/.test(text), 'connect never passed as literal');
     const calls = [...text.matchAll(/\.run\(\s*\[([^\]]*)\]/g)].map(m => m[1]);
-    const allowed = new Set(['status', 'locations', 'connect', 'disconnect', 'firewall', 'ip']);
+    const allowed = new Set(['status', 'locations', 'connect', 'disconnect', 'firewall', 'ip', 'keylimit']);
     let checked = 0;
     for (const args of calls) {
         const first = args.match(/'([a-z]+)'/);
@@ -314,6 +314,10 @@ test('sources: все CLI-команды соответствуют докуме
 
     const extensionText = readText('extension.js');
     check(extensionText.includes('connectArgs(this._protocol'), 'connect goes through connectArgs');
+    check(methodBody(text, '_connectCommand').includes("['keylimit', this._keyLimit]"),
+        'connect applies the key limit setting');
+    check(methodBody(text, '_rebuildKeyLimit').includes("['keylimit', key]"),
+        'key limit menu applies the chosen value');
     check(/\.run\(\s*args\b/.test(extensionText), 'action commands go through _runAction');
     check(/\.run\(\s*connectArgs\(/.test(extensionText), 'connectArgs passed to run');
 });

@@ -20,6 +20,15 @@
       <summary>Default protocol</summary>
       <description>Protocol used when connecting to a location.</description>
     </key>
+    <key name="key-limit" type="s">
+      <choices>
+        <choice value="keep"/>
+        <choice value="delete"/>
+      </choices>
+      <default>'keep'</default>
+      <summary>WireGuard key limit</summary>
+      <description>What to do when the WireGuard key limit is reached: keep the oldest key or delete it and connect.</description>
+    </key>
     <key name="favorite-locations" type="as">
       <default>[]</default>
       <summary>Favorite locations</summary>

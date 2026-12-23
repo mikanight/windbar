@@ -10,7 +10,7 @@ import {Extension} from 'resource:///org/gnome/shell/extensions/extension.js';
 
 import {WindscribeCli, CONNECT_TIMEOUT_SECONDS} from './cli.js';
 import {parseStatus, parseLocations} from './parser.js';
-import {PROTOCOLS, isKnownPanelPosition} from './constants.js';
+import {PROTOCOLS, KEY_LIMITS, isKnownPanelPosition} from './constants.js';
 import {
     clampPollInterval,
     statusSummary,
@@ -62,6 +62,7 @@ export default class WindbarExtension extends Extension {
         this._best = null;
         this._locationsLoaded = false;
         this._protocol = this._settings.get_string('default-protocol');
+        this._keyLimit = this._settings.get_string('key-limit');
         this._connectedIcon = Gio.FileIcon.new(
             Gio.File.new_for_path(`${this.path}/windbar-connected.svg`),
         );
@@ -100,6 +101,15 @@ export default class WindbarExtension extends Extension {
                     return;
                 this._protocol = protocol;
                 this._rebuildProtocols();
+            }),
+            this._settings.connect('changed::key-limit', () => {
+                if (this._destroyed || !this._settings)
+                    return;
+                const keyLimit = this._settings.get_string('key-limit');
+                if (keyLimit === this._keyLimit)
+                    return;
+                this._keyLimit = keyLimit;
+                this._rebuildKeyLimit();
             }),
             this._settings.connect('changed::poll-interval', () => this._restartPolling()),
             this._settings.connect('changed::panel-position', () => this._positionButton()),
@@ -140,6 +150,7 @@ export default class WindbarExtension extends Extension {
         this._favoritesItem = null;
         this._accountFavoritesItem = null;
         this._protocolItem = null;
+        this._keyLimitItem = null;
         this._firewallItem = null;
         this._rotateItem = null;
         this._pinItem = null;
@@ -252,6 +263,10 @@ export default class WindbarExtension extends Extension {
         this._protocolItem = new PopupMenu.PopupSubMenuMenuItem('Протокол', false);
         this._button.menu.addMenuItem(this._protocolItem);
         this._rebuildProtocols();
+
+        this._keyLimitItem = new PopupMenu.PopupSubMenuMenuItem('Лимит ключей', false);
+        this._button.menu.addMenuItem(this._keyLimitItem);
+        this._rebuildKeyLimit();
 
         this._firewallItem = new PopupMenu.PopupSwitchMenuItem('Брандмауэр', false);
         this._firewallItem.connect('toggled', item => {
@@ -499,7 +514,11 @@ export default class WindbarExtension extends Extension {
             Main.notify('Windbar', 'Подключение выполнено, можно выпить пивка');
     }
 
-    _connectCommand(target) {
+    async _connectCommand(target) {
+        try {
+            await this._cli.run(['keylimit', this._keyLimit]);
+        } catch (ignored) {
+        }
         return this._cli.run(connectArgs(this._protocol, target), CONNECT_TIMEOUT_SECONDS);
     }
 
@@ -570,6 +589,29 @@ export default class WindbarExtension extends Extension {
         const clipboard = St.Clipboard.get_default();
         clipboard.set_text(St.ClipboardType.CLIPBOARD, 'windscribe-cli login');
         this._showNotice('Команда входа скопирована в буфер обмена');
+    }
+
+    _rebuildKeyLimit() {
+        if (this._destroyed || !this._keyLimitItem)
+            return;
+
+        this._keyLimitItem.menu.removeAll();
+        for (const [key, label] of KEY_LIMITS) {
+            const item = new PopupMenu.PopupMenuItem(label);
+            item.setOrnament(key === this._keyLimit
+                ? PopupMenu.Ornament.DOT
+                : PopupMenu.Ornament.NONE);
+            item.connect('activate', () => {
+                if (this._destroyed)
+                    return;
+                this._keyLimit = key;
+                this._settings.set_string('key-limit', key);
+                this._rebuildKeyLimit();
+                if (this._installed)
+                    this._runAction(['keylimit', key], 'Лимит ключей…');
+            });
+            this._keyLimitItem.menu.addMenuItem(item);
+        }
     }
 
     _rebuildProtocols() {

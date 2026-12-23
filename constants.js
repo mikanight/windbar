@@ -7,6 +7,11 @@ export const PROTOCOLS = [
     ['wstunnel', 'WStunnel'],
 ];
 
+export const KEY_LIMITS = [
+    ['keep', 'Оставить старый ключ'],
+    ['delete', 'Удалить старый ключ'],
+];
+
 export const PANEL_POSITIONS = [
     ['center', 'По центру (рядом с часами)'],
     ['left', 'Слева'],

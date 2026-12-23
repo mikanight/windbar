@@ -3,7 +3,7 @@ import Adw from 'gi://Adw';
 
 import {ExtensionPreferences} from 'resource:///org/gnome/Shell/Extensions/js/extensions/prefs.js';
 
-import {PROTOCOLS, PANEL_POSITIONS} from './constants.js';
+import {PROTOCOLS, KEY_LIMITS, PANEL_POSITIONS} from './constants.js';
 import {MIN_POLL_INTERVAL, MAX_POLL_INTERVAL} from './ui-model.js';
 
 export default class WindbarPreferences extends ExtensionPreferences {
@@ -36,6 +36,25 @@ export default class WindbarPreferences extends ExtensionPreferences {
                 settings.set_string('default-protocol', PROTOCOLS[index][0]);
         });
         group.add(protocolRow);
+
+        const keyLimitRow = new Adw.ComboRow({
+            title: 'Лимит ключей WireGuard',
+            subtitle: 'Что делать при достижении лимита ключей',
+        });
+        const keyLimitModel = new Gtk.StringList();
+        for (const [, label] of KEY_LIMITS)
+            keyLimitModel.append(label);
+        keyLimitRow.set_model(keyLimitModel);
+        keyLimitRow.set_selected(Math.max(
+            0,
+            KEY_LIMITS.findIndex(([key]) => key === settings.get_string('key-limit')),
+        ));
+        keyLimitRow.connect('notify::selected', () => {
+            const index = keyLimitRow.get_selected();
+            if (index >= 0 && index < KEY_LIMITS.length)
+                settings.set_string('key-limit', KEY_LIMITS[index][0]);
+        });
+        group.add(keyLimitRow);
 
         const intervalRow = Adw.SpinRow.new_with_range(
             MIN_POLL_INTERVAL,

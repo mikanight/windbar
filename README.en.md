@@ -28,6 +28,7 @@ independent project and is not affiliated with Windscribe.
 - Windscribe account favorites in a separate submenu;
 - firewall on/off control;
 - protocol selection: Auto, WireGuard, OpenVPN UDP/TCP, Stealth and WStunnel;
+- WireGuard key limit behaviour: keep the oldest key or delete it and connect;
 - IP rotation plus pinning and unpinning the current IP when supported by the account;
 - clear states for a missing CLI or an unauthenticated account;
 - error messages that stay visible for a few seconds instead of being
@@ -108,6 +109,7 @@ gnome-extensions prefs windbar@mikanight
 Available settings:
 
 - default connection protocol;
+- WireGuard key limit behaviour;
 - status refresh interval from 5 to 3600 seconds;
 - panel position: left, center (next to the clock) or right.
 
