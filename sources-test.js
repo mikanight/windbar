@@ -228,24 +228,46 @@ test('sources: глобальный патч Shell снимается внутр
     check(text.includes("typeof proto._onActivationFailed !== 'function'"), 'patch guarded');
 });
 
+test('sources: ложное уведомление об ошибке подавлено на всё время операции', () => {
+    const text = readText('extension.js');
+    const patch = methodBody(text, '_patchActivationErrorNotification');
+    check(patch.includes('connectionChangeInProgress'), 'in-progress flag checked in wrapper');
+    check(patch.includes('suppressActivationErrorsUntil'), 'grace window checked in wrapper');
+
+    const begin = methodBody(text, '_beginConnectionChange');
+    const end = methodBody(text, '_endConnectionChange');
+    check(begin.includes('connectionChangeInProgress = true'), 'begin sets flag');
+    check(end.includes('connectionChangeInProgress = false'), 'end clears flag');
+    check(end.includes('suppressActivationErrorsUntil'), 'end starts grace window');
+
+    for (const method of ['_toggle', '_connect', '_runAction']) {
+        const body = methodBody(text, method);
+        check(body.includes('_beginConnectionChange()'), `${method} begins suppression`);
+        check(/finally \{\s*this\._busy = false;\s*this\._endConnectionChange\(\);/m.test(body),
+            `${method} ends suppression in finally`);
+    }
+});
+
 test('sources: опрос статуса защищён от повторного входа и от залипания ошибки', () => {
     const text = readText('extension.js');
     const refresh = methodBody(text, '_refresh');
     check(refresh !== '', '_refresh found');
-    check(/if \(this\._refreshing\) \{[\s\S]{0,200}return;/.test(refresh), '_refresh guards re-entry');
-    check(refresh.includes('this._refreshQueued ='), '_refresh queues a skipped refresh');
-    check(refresh.includes('_serviceActive()'), '_refresh checks the service');
+    check(refresh.includes('this._refreshPromise'), '_refresh tracks the in-flight promise');
+    check(refresh.includes('this._refreshPending'), '_refresh queues a skipped refresh');
+    check(refresh.includes('this._refreshWaiters'), '_refresh resolves queued callers');
+    check(refresh.includes('Promise.resolve()'), 'early return resolves a promise');
+    const once = methodBody(text, '_refreshOnce');
+    check(once !== '', '_refreshOnce found');
+    check(once.includes('_serviceActive()'), '_refresh checks the service');
     check(/this\._refresh\(true\)/.test(text), 'timer poll passes the timer flag');
     check(!methodBody(text, '_loadLocations').includes('_serviceActive'),
         'menu loads locations without the service guard');
-    check(refresh.includes('this._refreshing = true'), '_refresh sets the re-entry flag');
-    check(/finally \{\s*this\._refreshing = false;/.test(refresh), '_refresh resets the flag in finally');
-    check(refresh.includes('this._pollFailures += 1'), '_refresh counts consecutive failures');
-    check(refresh.includes('MAX_CONSECUTIVE_POLL_FAILURES'), '_refresh uses the failure threshold');
-    check(refresh.includes('this._pollFailures = 0'), '_refresh resets the counter');
-    check(refresh.includes('_resetToDisconnected('), '_refresh resets widgets on repeated failure');
-    check(refresh.includes("GLib.find_program_in_path('windscribe-cli')"), '_refresh re-checks installation');
-    check(refresh.indexOf('this._pollFailures += 1') < refresh.indexOf('MAX_CONSECUTIVE_POLL_FAILURES'),
+    check(once.includes('this._pollFailures += 1'), '_refresh counts consecutive failures');
+    check(once.includes('MAX_CONSECUTIVE_POLL_FAILURES'), '_refresh uses the failure threshold');
+    check(once.includes('this._pollFailures = 0'), '_refresh resets the counter');
+    check(once.includes('_resetToDisconnected('), '_refresh resets widgets on repeated failure');
+    check(once.includes("GLib.find_program_in_path('windscribe-cli')"), '_refresh re-checks installation');
+    check(once.indexOf('this._pollFailures += 1') < once.indexOf('MAX_CONSECUTIVE_POLL_FAILURES'),
         'counter grows before the threshold check');
 
     const reset = methodBody(text, '_resetToDisconnected');
@@ -256,8 +278,15 @@ test('sources: опрос статуса защищён от повторног�
     }
 
     const enable = text.slice(text.indexOf('    enable()'), text.indexOf('    disable()'));
-    check(enable.includes('this._refreshing = false'), 'enable() initialises the re-entry flag');
+    check(enable.includes('this._refreshPromise = null'), 'enable() initialises the refresh promise');
+    check(enable.includes('this._refreshPending = null'), 'enable() initialises the pending flag');
+    check(enable.includes('this._refreshWaiters = []'), 'enable() initialises the waiters');
     check(enable.includes('this._pollFailures = 0'), 'enable() initialises the failure counter');
+
+    const service = methodBody(text, '_serviceActive');
+    check(service !== '', '_serviceActive found');
+    check(!service.includes('code !== 3'), 'missing unit is not treated as active');
+    check(service.includes('resolve(false)'), 'systemctl failure resolves inactive');
 });
 
 test('sources: кнопка панели вставляется в начало области статуса', () => {
@@ -316,6 +345,10 @@ test('sources: все CLI-команды соответствуют докуме
     check(extensionText.includes('connectArgs(this._protocol'), 'connect goes through connectArgs');
     check(methodBody(text, '_connectCommand').includes("['keylimit', this._keyLimit]"),
         'connect applies the key limit setting');
+    check(methodBody(text, '_connectCommand').includes('this._keyLimitApplied !== this._keyLimit'),
+        'connect applies key limit only once per session or change');
+    check(methodBody(text, '_runAction').includes("args[0] === 'keylimit'"),
+        'menu key limit action records the applied value');
     check(methodBody(text, '_rebuildKeyLimit').includes("['keylimit', key]"),
         'key limit menu applies the chosen value');
     check(/\.run\(\s*args\b/.test(extensionText), 'action commands go through _runAction');
@@ -335,7 +368,7 @@ test('sources: избранное и окно ошибки используют 
 
     const notice = methodBody(text, '_showNotice');
     check(notice !== '', '_showNotice found');
-    check(notice.includes('shouldShowError(this._errorUntil'), 'notice respects the error window');
+    check(notice.includes('this._errorUntil = 0'), 'notice clears a stale error window');
 
     const action = methodBody(text, '_runAction');
     check(action !== '', '_runAction found');

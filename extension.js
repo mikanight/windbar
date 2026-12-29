@@ -34,20 +34,24 @@ import {
     accountOnlyFavorites,
 } from './ui-model.js';
 
-const ACTIVATION_ERROR_SUPPRESS_SECONDS = 8;
+const ACTIVATION_ERROR_GRACE_SECONDS = 3;
 const MAX_CONSECUTIVE_POLL_FAILURES = 3;
 
 let suppressActivationErrorsUntil = 0;
+let connectionChangeInProgress = false;
 
 export default class WindbarExtension extends Extension {
     enable() {
         this._destroyed = false;
         this._busy = false;
+        connectionChangeInProgress = false;
+        suppressActivationErrorsUntil = 0;
         this._firewallSyncing = false;
         this._firewallPending = 0;
         this._loadingLocations = false;
-        this._refreshing = false;
-        this._refreshQueued = null;
+        this._refreshPromise = null;
+        this._refreshPending = null;
+        this._refreshWaiters = [];
         this._pollFailures = 0;
         this._errorUntil = 0;
         this._settingsIds = [];
@@ -63,6 +67,7 @@ export default class WindbarExtension extends Extension {
         this._locationsLoaded = false;
         this._protocol = this._settings.get_string('default-protocol');
         this._keyLimit = this._settings.get_string('key-limit');
+        this._keyLimitApplied = null;
         this._connectedIcon = Gio.FileIcon.new(
             Gio.File.new_for_path(`${this.path}/windbar-connected.svg`),
         );
@@ -120,13 +125,19 @@ export default class WindbarExtension extends Extension {
         this._destroyed = true;
         this._busy = false;
         this._loadingLocations = false;
-        this._refreshing = false;
-        this._refreshQueued = null;
+        const waiters = this._refreshWaiters ?? [];
+        this._refreshWaiters = [];
+        for (const resolve of waiters)
+            resolve();
+        this._refreshPromise = null;
+        this._refreshPending = null;
+        this._keyLimitApplied = null;
         this._pollFailures = 0;
         this._firewallSyncing = false;
         this._firewallPending = 0;
         this._errorUntil = 0;
         suppressActivationErrorsUntil = 0;
+        connectionChangeInProgress = false;
 
         if (this._pollId) {
             GLib.Source.remove(this._pollId);
@@ -175,7 +186,8 @@ export default class WindbarExtension extends Extension {
 
         proto._windbarOnActivationFailed = proto._onActivationFailed;
         proto._onActivationFailed = function() {
-            if (GLib.get_monotonic_time() / GLib.USEC_PER_SEC < suppressActivationErrorsUntil)
+            if (connectionChangeInProgress ||
+                GLib.get_monotonic_time() / GLib.USEC_PER_SEC < suppressActivationErrorsUntil)
                 return;
             proto._windbarOnActivationFailed.call(this);
         };
@@ -190,9 +202,14 @@ export default class WindbarExtension extends Extension {
     }
 
     _beginConnectionChange() {
+        connectionChangeInProgress = true;
+    }
+
+    _endConnectionChange() {
+        connectionChangeInProgress = false;
         suppressActivationErrorsUntil =
             GLib.get_monotonic_time() / GLib.USEC_PER_SEC +
-            ACTIVATION_ERROR_SUPPRESS_SECONDS;
+            ACTIVATION_ERROR_GRACE_SECONDS;
     }
 
     _panelBoxName() {
@@ -307,60 +324,74 @@ export default class WindbarExtension extends Extension {
         this._button.menu.addMenuItem(this._refreshItem);
     }
 
-    async _refresh(fromTimer = false) {
+    _refresh(fromTimer = false) {
+        if (this._destroyed || !this._statusItem)
+            return Promise.resolve();
+
+        if (this._refreshPromise) {
+            this._refreshPending = this._refreshPending === null
+                ? fromTimer
+                : this._refreshPending && fromTimer;
+            return new Promise(resolve => this._refreshWaiters.push(resolve));
+        }
+
+        this._refreshPromise = Promise.resolve().then(async () => {
+            try {
+                let next = fromTimer;
+                while (next !== null) {
+                    await this._refreshOnce(next);
+                    next = this._refreshPending;
+                    this._refreshPending = null;
+                }
+            } finally {
+                this._refreshPromise = null;
+                const waiters = this._refreshWaiters;
+                this._refreshWaiters = [];
+                for (const resolve of waiters)
+                    resolve();
+            }
+        });
+        return this._refreshPromise;
+    }
+
+    async _refreshOnce(fromTimer = false) {
         if (this._destroyed || !this._statusItem)
             return;
 
-        if (this._refreshing) {
-            this._refreshQueued = this._refreshQueued === null
-                ? fromTimer
-                : this._refreshQueued && fromTimer;
+        if (!this._installed)
+            this._installed = GLib.find_program_in_path('windscribe-cli') !== null;
+
+        if (!this._installed) {
+            this._resetToDisconnected('windscribe-cli не найден');
             return;
         }
 
-        this._refreshing = true;
-        try {
-            if (!this._installed)
-                this._installed = GLib.find_program_in_path('windscribe-cli') !== null;
-
-            if (!this._installed) {
-                this._resetToDisconnected('windscribe-cli не найден');
-                return;
-            }
-
-            if (fromTimer && !await this._serviceActive()) {
-                this._resetToDisconnected('Windscribe не запущен');
-                return;
-            }
-
-            let status = null;
-            try {
-                const result = await this._cli.run(['status']);
-                if (this._destroyed)
-                    return;
-                status = parseStatus(result.stdout);
-            } catch (error) {
-                if (this._destroyed || !this._statusItem)
-                    return;
-                this._pollFailures += 1;
-                this._showError(`Windscribe: ${shortError(error)}`);
-                if (this._pollFailures >= MAX_CONSECUTIVE_POLL_FAILURES) {
-                    this._pollFailures = 0;
-                    this._resetToDisconnected(this._statusItem.label.text);
-                }
-                return;
-            }
-
-            this._pollFailures = 0;
-            this._status = status;
-            this._renderStatus();
-        } finally {
-            this._refreshing = false;
-            const queued = this._refreshQueued;
-            this._refreshQueued = null;
-            if (queued !== null)
-                this._refresh(queued);
+        if (fromTimer && !await this._serviceActive()) {
+            this._resetToDisconnected('Windscribe не запущен');
+            return;
         }
+
+        let status = null;
+        try {
+            const result = await this._cli.run(['status']);
+            if (this._destroyed)
+                return;
+            status = parseStatus(result.stdout);
+        } catch (error) {
+            if (this._destroyed || !this._statusItem)
+                return;
+            this._pollFailures += 1;
+            this._showError(`Windscribe: ${shortError(error)}`);
+            if (this._pollFailures >= MAX_CONSECUTIVE_POLL_FAILURES) {
+                this._pollFailures = 0;
+                this._resetToDisconnected(this._statusItem.label.text);
+            }
+            return;
+        }
+
+        this._pollFailures = 0;
+        this._status = status;
+        this._renderStatus();
     }
 
     _serviceActive() {
@@ -379,8 +410,7 @@ export default class WindbarExtension extends Extension {
                 try {
                     resolve(source.wait_check_finish(result));
                 } catch (error) {
-                    const code = source.get_if_exited() ? source.get_exit_status() : 0;
-                    resolve(code !== 3);
+                    resolve(false);
                 }
             });
         });
@@ -475,6 +505,7 @@ export default class WindbarExtension extends Extension {
                 this._showError(`Ошибка: ${shortError(error)}`);
         } finally {
             this._busy = false;
+            this._endConnectionChange();
         }
 
         if (this._destroyed)
@@ -505,6 +536,7 @@ export default class WindbarExtension extends Extension {
                 this._showError(`Ошибка: ${shortError(error)}`);
         } finally {
             this._busy = false;
+            this._endConnectionChange();
         }
 
         if (this._destroyed)
@@ -515,9 +547,12 @@ export default class WindbarExtension extends Extension {
     }
 
     async _connectCommand(target) {
-        try {
-            await this._cli.run(['keylimit', this._keyLimit]);
-        } catch (ignored) {
+        if (this._keyLimitApplied !== this._keyLimit) {
+            try {
+                await this._cli.run(['keylimit', this._keyLimit]);
+                this._keyLimitApplied = this._keyLimit;
+            } catch (ignored) {
+            }
         }
         return this._cli.run(connectArgs(this._protocol, target), CONNECT_TIMEOUT_SECONDS);
     }
@@ -568,14 +603,18 @@ export default class WindbarExtension extends Extension {
         }
 
         this._busy = true;
+        this._beginConnectionChange();
         this._setStatusText(busyText);
         try {
             await this._cli.run(args);
+            if (args[0] === 'keylimit')
+                this._keyLimitApplied = args[1];
         } catch (error) {
             if (!this._destroyed && this._statusItem)
                 this._showError(`Ошибка: ${shortError(error)}`);
         } finally {
             this._busy = false;
+            this._endConnectionChange();
         }
 
         if (this._destroyed)
@@ -798,8 +837,7 @@ export default class WindbarExtension extends Extension {
     _showNotice(message) {
         if (this._destroyed || !this._statusItem)
             return;
-        if (shouldShowError(this._errorUntil, GLib.get_monotonic_time()))
-            return;
+        this._errorUntil = 0;
         this._statusItem.label.text = message;
     }
 

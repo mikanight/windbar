@@ -91,13 +91,22 @@ export function formatLocationLabel(location) {
 
 export function groupLocationsByRegion(locations) {
     const byRegion = new Map();
+    const fallback = 'Другое';
     for (const location of locations ?? []) {
-        const region = location.region || 'Другое';
+        const region = location.region || fallback;
         if (!byRegion.has(region))
             byRegion.set(region, []);
         byRegion.get(region).push(location);
     }
-    return [...byRegion.keys()].sort().map(region => [region, byRegion.get(region)]);
+    return [...byRegion.keys()]
+        .sort((a, b) => {
+            if (a === fallback)
+                return 1;
+            if (b === fallback)
+                return -1;
+            return a.localeCompare(b);
+        })
+        .map(region => [region, byRegion.get(region)]);
 }
 
 export const ERROR_VISIBLE_MS = 5000;
