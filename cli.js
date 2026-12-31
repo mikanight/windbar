@@ -32,7 +32,7 @@ function splitTrailing(value) {
     };
 }
 
-function maskAddressRun(run) {
+function maskAddressRun(run, placeholder) {
     if (!run.includes(':') || run === ':')
         return run;
 
@@ -41,22 +41,22 @@ function maskAddressRun(run) {
         return run;
 
     if (isIpAddress(core))
-        return `[IP скрыт]${trailing}`;
+        return `${placeholder}${trailing}`;
 
     if (core.endsWith(':') && isIpAddress(core.slice(0, -1)))
-        return `[IP скрыт]:${trailing}`;
+        return `${placeholder}:${trailing}`;
 
     const edge = core.search(/[-_][^-_]*$/);
     if (edge > 0) {
         const head = core.slice(0, edge);
         if (head.includes(':') && isIpAddress(head))
-            return `[IP скрыт]${core.slice(edge)}${trailing}`;
+            return `${placeholder}${core.slice(edge)}${trailing}`;
     }
 
     return run;
 }
 
-export function maskAddresses(message) {
+export function maskAddresses(message, placeholder = '[IP скрыт]') {
     let result = String(message ?? '');
 
     result = result.replace(
@@ -65,7 +65,7 @@ export function maskAddresses(message) {
             if (!isIpAddress(inner))
                 return match;
             const port = match.slice(match.lastIndexOf(']') + 1);
-            return `[IP скрыт]${port}`;
+            return `${placeholder}${port}`;
         },
     );
 
@@ -76,12 +76,12 @@ export function maskAddresses(message) {
             if (!isIpAddress(core))
                 return match;
             const gap = match.slice(prefix.length, match.length - address.length);
-            return `${prefix}${gap}[IP скрыт]${trailing}`;
+            return `${prefix}${gap}${placeholder}${trailing}`;
         },
     );
 
-    result = result.replace(ADDRESS_RUN, run => maskAddressRun(run));
-    result = result.replace(IPV4_ADDRESS, match => isIpAddress(match) ? '[IP скрыт]' : match);
+    result = result.replace(ADDRESS_RUN, run => maskAddressRun(run, placeholder));
+    result = result.replace(IPV4_ADDRESS, match => isIpAddress(match) ? placeholder : match);
 
     return result;
 }
@@ -91,10 +91,12 @@ export class WindscribeCli {
         const {
             retryDelayMs = RETRY_DELAY_MS,
             maxRetries = MAX_RETRIES,
+            maskPlaceholder = '[IP скрыт]',
         } = options;
         this._binary = binary;
         this._retryDelayMs = retryDelayMs;
         this._maxRetries = maxRetries;
+        this._maskPlaceholder = maskPlaceholder;
         this._queue = Promise.resolve();
         this._cancelled = false;
         this._timeoutId = 0;
@@ -216,6 +218,7 @@ export class WindscribeCli {
                     timedOut = true;
                     const error = new Error(maskAddresses(
                         `windscribe-cli timed out after ${timeoutSeconds}s`,
+                        this._maskPlaceholder,
                     ));
                     try {
                         process.force_exit();
@@ -260,9 +263,12 @@ export class WindscribeCli {
     _decodingError(source, error) {
         const text = String(error?.message ?? error);
         if (!/invalid utf-8/i.test(text))
-            return maskAddresses(text);
+            return maskAddresses(text, this._maskPlaceholder);
         const status = source.get_exit_status();
-        return maskAddresses(`windscribe-cli exited with status ${status} (non-UTF-8 output)`);
+        return maskAddresses(
+            `windscribe-cli exited with status ${status} (non-UTF-8 output)`,
+            this._maskPlaceholder,
+        );
     }
 
     _isEmptyList(args, output) {
@@ -283,6 +289,7 @@ export class WindscribeCli {
         const message = result.stderr.trim() || result.stdout.trim();
         return maskAddresses(
             message || `windscribe-cli exited with status ${result.status}`,
+            this._maskPlaceholder,
         );
     }
 }

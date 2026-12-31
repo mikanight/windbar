@@ -34,6 +34,8 @@ independent project and is not affiliated with Windscribe.
 - error messages that stay visible for a few seconds instead of being
   overwritten by the next status poll;
 - copy the login command to the clipboard;
+- interface automatically switches between Russian and English based on the
+  user's system locale;
 - configurable refresh interval, default protocol and panel position;
 - serialized CLI calls with a timeout, retry handling for a busy Windscribe CLI
   and a tight panel button that ignores the theme's horizontal padding.
@@ -85,6 +87,7 @@ gnome-extensions pack -f -o /tmp \
   --extra-source=parser.js \
   --extra-source=constants.js \
   --extra-source=ui-model.js \
+  --extra-source=i18n.js \
   --extra-source=windbar-connected.svg \
   --extra-source=windbar-disconnected.svg \
   --extra-source=stylesheet.css \
@@ -121,7 +124,7 @@ client or use the CLI-only setup.
 
 IP rotation and IP pinning require an active connection and a Windscribe plan
 that supports those operations. Only one action runs at a time: pressing
-"Сменить IP" while another operation is in progress shows a hint instead of
+"Rotate IP" while another operation is in progress shows a hint instead of
 queuing a second rotation.
 
 An empty `windscribe-cli locations fav` result is a normal condition, not an
@@ -135,7 +138,7 @@ It does not save the VPN IP in GSettings or send it to a Windbar service; the IP
 is shown in the status menu only while connected.
 
 Error messages from `windscribe-cli` are filtered before display: IPv4 and
-IPv6 addresses are replaced with `[IP скрыт]`. The IP in the status line is
+IPv6 addresses are replaced with `[IP hidden]`. The IP in the status line is
 shown on purpose while a connection is active. This covers plain and
 bracketed addresses with ports, IPv4-mapped IPv6, addresses with a `%zone`
 suffix, addresses behind an `IP`/`IPv4`/`IPv6` label, and addresses in CIDR
@@ -176,6 +179,8 @@ The suite covers:
   and lifecycle;
 - `cli-test.js` — queue, timeouts, retries, empty lists and error masking with
   fake binaries;
+- `i18n-test.js` — locale-based language detection and Russian/English string
+  completeness;
 - `ui-model-test.js` — pure UI decisions extracted into `ui-model.js`;
 - `test-live.js` — live CLI smoke test, skipped without `windscribe-cli`;
 - schema check — `glib-compile-schemas --strict --dry-run schemas`.

@@ -11,6 +11,7 @@ import {Extension} from 'resource:///org/gnome/shell/extensions/extension.js';
 import {WindscribeCli, CONNECT_TIMEOUT_SECONDS} from './cli.js';
 import {parseStatus, parseLocations} from './parser.js';
 import {PROTOCOLS, KEY_LIMITS, isKnownPanelPosition} from './constants.js';
+import {detectLanguage, stringsFor} from './i18n.js';
 import {
     clampPollInterval,
     statusSummary,
@@ -56,7 +57,10 @@ export default class WindbarExtension extends Extension {
         this._errorUntil = 0;
         this._settingsIds = [];
         this._settings = this.getSettings();
-        this._cli = new WindscribeCli();
+        this._strings = stringsFor(detectLanguage(GLib.get_language_names()));
+        this._cli = new WindscribeCli('windscribe-cli', {
+            maskPlaceholder: this._strings.ipHidden,
+        });
         this._installed = GLib.find_program_in_path('windscribe-cli') !== null;
         this._status = null;
         this._locations = [];
@@ -174,6 +178,7 @@ export default class WindbarExtension extends Extension {
         this._favoriteLocations = new Set();
         this._best = null;
         this._cli = null;
+        this._strings = null;
         this._settings = null;
     }
 
@@ -255,37 +260,38 @@ export default class WindbarExtension extends Extension {
     }
 
     _buildMenu() {
-        this._statusItem = new PopupMenu.PopupMenuItem('Проверка Windscribe…', {
+        const strings = this._strings;
+        this._statusItem = new PopupMenu.PopupMenuItem(strings.statusChecking, {
             reactive: false,
         });
         this._button.menu.addMenuItem(this._statusItem);
         this._button.menu.addMenuItem(new PopupMenu.PopupSeparatorMenuItem());
 
-        this._toggleItem = new PopupMenu.PopupMenuItem('Подключить');
+        this._toggleItem = new PopupMenu.PopupMenuItem(strings.connect);
         this._toggleItem.connect('activate', () => this._toggle());
         this._button.menu.addMenuItem(this._toggleItem);
 
-        this._locationsItem = new PopupMenu.PopupSubMenuMenuItem('Локации', false);
+        this._locationsItem = new PopupMenu.PopupSubMenuMenuItem(strings.locations, false);
         this._button.menu.addMenuItem(this._locationsItem);
 
-        this._favoritesItem = new PopupMenu.PopupSubMenuMenuItem('Избранное', false);
+        this._favoritesItem = new PopupMenu.PopupSubMenuMenuItem(strings.favorites, false);
         this._button.menu.addMenuItem(this._favoritesItem);
 
-        this._accountFavoritesItem = new PopupMenu.PopupSubMenuMenuItem('Избранное Windscribe', false);
+        this._accountFavoritesItem = new PopupMenu.PopupSubMenuMenuItem(strings.windscribeFavorites, false);
         this._accountFavoritesItem.visible = false;
         this._button.menu.addMenuItem(this._accountFavoritesItem);
 
         this._button.menu.addMenuItem(new PopupMenu.PopupSeparatorMenuItem());
 
-        this._protocolItem = new PopupMenu.PopupSubMenuMenuItem('Протокол', false);
+        this._protocolItem = new PopupMenu.PopupSubMenuMenuItem(strings.protocol, false);
         this._button.menu.addMenuItem(this._protocolItem);
         this._rebuildProtocols();
 
-        this._keyLimitItem = new PopupMenu.PopupSubMenuMenuItem('Лимит ключей', false);
+        this._keyLimitItem = new PopupMenu.PopupSubMenuMenuItem(strings.keyLimit, false);
         this._button.menu.addMenuItem(this._keyLimitItem);
         this._rebuildKeyLimit();
 
-        this._firewallItem = new PopupMenu.PopupSwitchMenuItem('Брандмауэр', false);
+        this._firewallItem = new PopupMenu.PopupSwitchMenuItem(strings.firewall, false);
         this._firewallItem.connect('toggled', item => {
             if (this._firewallSyncing || this._destroyed)
                 return;
@@ -293,29 +299,29 @@ export default class WindbarExtension extends Extension {
         });
         this._button.menu.addMenuItem(this._firewallItem);
 
-        this._rotateItem = new PopupMenu.PopupMenuItem('Сменить IP');
+        this._rotateItem = new PopupMenu.PopupMenuItem(strings.rotateIp);
         this._rotateItem.visible = false;
         this._rotateItem.connect('activate', () => this._rotateIp());
         this._button.menu.addMenuItem(this._rotateItem);
 
-        this._pinItem = new PopupMenu.PopupMenuItem('Закрепить текущий IP');
+        this._pinItem = new PopupMenu.PopupMenuItem(strings.pinIp);
         this._pinItem.visible = false;
         this._pinItem.connect('activate', () => this._pinIp());
         this._button.menu.addMenuItem(this._pinItem);
 
-        this._unpinItem = new PopupMenu.PopupMenuItem('Открепить текущий IP');
+        this._unpinItem = new PopupMenu.PopupMenuItem(strings.unpinIp);
         this._unpinItem.visible = false;
         this._unpinItem.connect('activate', () => this._unpinIp());
         this._button.menu.addMenuItem(this._unpinItem);
 
-        this._loginItem = new PopupMenu.PopupMenuItem('Скопировать команду входа');
+        this._loginItem = new PopupMenu.PopupMenuItem(strings.copyLoginCommand);
         this._loginItem.visible = false;
         this._loginItem.connect('activate', () => this._copyLoginCommand());
         this._button.menu.addMenuItem(this._loginItem);
 
         this._button.menu.addMenuItem(new PopupMenu.PopupSeparatorMenuItem());
 
-        this._refreshItem = new PopupMenu.PopupMenuItem('Обновить');
+        this._refreshItem = new PopupMenu.PopupMenuItem(strings.refresh);
         this._refreshItem.connect('activate', () => {
             this._locationsLoaded = false;
             this._refresh();
@@ -362,12 +368,12 @@ export default class WindbarExtension extends Extension {
             this._installed = GLib.find_program_in_path('windscribe-cli') !== null;
 
         if (!this._installed) {
-            this._resetToDisconnected('windscribe-cli не найден');
+            this._resetToDisconnected(this._strings.cliMissing);
             return;
         }
 
         if (fromTimer && !await this._serviceActive()) {
-            this._resetToDisconnected('Windscribe не запущен');
+            this._resetToDisconnected(this._strings.serviceNotRunning);
             return;
         }
 
@@ -381,7 +387,7 @@ export default class WindbarExtension extends Extension {
             if (this._destroyed || !this._statusItem)
                 return;
             this._pollFailures += 1;
-            this._showError(`Windscribe: ${shortError(error)}`);
+            this._showError(`Windscribe: ${shortError(error, this._strings)}`);
             if (this._pollFailures >= MAX_CONSECUTIVE_POLL_FAILURES) {
                 this._pollFailures = 0;
                 this._resetToDisconnected(this._statusItem.label.text);
@@ -421,7 +427,7 @@ export default class WindbarExtension extends Extension {
             return;
         this._status = null;
         this._errorUntil = 0;
-        this._toggleItem.label.text = 'Подключить';
+        this._toggleItem.label.text = this._strings.connect;
         this._rotateItem.visible = false;
         this._pinItem.visible = false;
         this._unpinItem.visible = false;
@@ -463,7 +469,7 @@ export default class WindbarExtension extends Extension {
                 } catch (error) {
                     if (this._destroyed)
                         return;
-                    this._showError(`Не удалось загрузить избранное: ${shortError(error)}`);
+                    this._showError(`${this._strings.loadFavoritesFailed}: ${shortError(error, this._strings)}`);
                 }
             }
 
@@ -475,7 +481,7 @@ export default class WindbarExtension extends Extension {
                 this._rebuildFavorites();
             } else {
                 this._rebuildLocations();
-                this._showError(`Не удалось загрузить локации: ${shortError(locationsError)}`);
+                this._showError(`${this._strings.loadLocationsFailed}: ${shortError(locationsError, this._strings)}`);
             }
         } finally {
             this._loadingLocations = false;
@@ -490,7 +496,7 @@ export default class WindbarExtension extends Extension {
         const wasConnected = this._status?.connected === true;
         let notify = false;
         this._toggleItem.reactive = false;
-        this._toggleItem.label.text = toggleLabel(this._status, true);
+        this._toggleItem.label.text = toggleLabel(this._status, true, this._strings);
         this._beginConnectionChange();
 
         try {
@@ -502,7 +508,7 @@ export default class WindbarExtension extends Extension {
             }
         } catch (error) {
             if (!this._destroyed)
-                this._showError(`Ошибка: ${shortError(error)}`);
+                this._showError(`${this._strings.error}: ${shortError(error, this._strings)}`);
         } finally {
             this._busy = false;
             this._endConnectionChange();
@@ -513,7 +519,7 @@ export default class WindbarExtension extends Extension {
         this._toggleItem.reactive = true;
         await this._refresh();
         if (!this._destroyed && shouldNotifyConnected({busy: this._busy, succeeded: notify, status: this._status}))
-            Main.notify('Windbar', 'Подключение выполнено, можно выпить пивка');
+            Main.notify('Windbar', this._strings.connectedNotification);
     }
 
     async _connect(target) {
@@ -521,7 +527,7 @@ export default class WindbarExtension extends Extension {
             return;
 
         if (shouldBlockConnect(this._busy)) {
-            this._showNotice('Подключение уже выполняется…');
+            this._showNotice(this._strings.connectionInProgress);
             return;
         }
 
@@ -533,7 +539,7 @@ export default class WindbarExtension extends Extension {
             succeeded = true;
         } catch (error) {
             if (!this._destroyed)
-                this._showError(`Ошибка: ${shortError(error)}`);
+                this._showError(`${this._strings.error}: ${shortError(error, this._strings)}`);
         } finally {
             this._busy = false;
             this._endConnectionChange();
@@ -543,7 +549,7 @@ export default class WindbarExtension extends Extension {
             return;
         await this._refresh();
         if (!this._destroyed && shouldNotifyConnected({busy: false, succeeded, status: this._status}))
-            Main.notify('Windbar', 'Подключение выполнено, можно выпить пивка');
+            Main.notify('Windbar', this._strings.connectedNotification);
     }
 
     async _connectCommand(target) {
@@ -566,7 +572,7 @@ export default class WindbarExtension extends Extension {
             await this._cli.run(['firewall', on ? 'on' : 'off']);
         } catch (error) {
             if (!this._destroyed)
-                this._showError(`Ошибка: ${shortError(error)}`);
+                this._showError(`${this._strings.error}: ${shortError(error, this._strings)}`);
         } finally {
             this._firewallPending = Math.max(0, this._firewallPending - 1);
         }
@@ -577,20 +583,20 @@ export default class WindbarExtension extends Extension {
     }
 
     async _rotateIp() {
-        await this._runAction(['ip', 'rotate'], 'Смена IP…');
+        await this._runAction(['ip', 'rotate'], this._strings.rotateIpBusy);
     }
 
     async _pinIp() {
-        await this._runAction(['ip', 'fav'], 'Закрепление IP…');
+        await this._runAction(['ip', 'fav'], this._strings.pinIpBusy);
     }
 
     async _unpinIp() {
         const ip = this._status?.ip;
         if (!ip) {
-            this._showError('Нет IP для открепления');
+            this._showError(this._strings.noIpToUnpin);
             return;
         }
-        await this._runAction(['ip', 'unfav', ip], 'Открепление IP…');
+        await this._runAction(['ip', 'unfav', ip], this._strings.unpinIpBusy);
     }
 
     async _runAction(args, busyText) {
@@ -598,7 +604,7 @@ export default class WindbarExtension extends Extension {
             return;
 
         if (shouldBlockConnect(this._busy)) {
-            this._showNotice('Дождитесь завершения операции…');
+            this._showNotice(this._strings.operationInProgress);
             return;
         }
 
@@ -611,7 +617,7 @@ export default class WindbarExtension extends Extension {
                 this._keyLimitApplied = args[1];
         } catch (error) {
             if (!this._destroyed && this._statusItem)
-                this._showError(`Ошибка: ${shortError(error)}`);
+                this._showError(`${this._strings.error}: ${shortError(error, this._strings)}`);
         } finally {
             this._busy = false;
             this._endConnectionChange();
@@ -627,7 +633,7 @@ export default class WindbarExtension extends Extension {
             return;
         const clipboard = St.Clipboard.get_default();
         clipboard.set_text(St.ClipboardType.CLIPBOARD, 'windscribe-cli login');
-        this._showNotice('Команда входа скопирована в буфер обмена');
+        this._showNotice(this._strings.loginCopied);
     }
 
     _rebuildKeyLimit() {
@@ -635,8 +641,8 @@ export default class WindbarExtension extends Extension {
             return;
 
         this._keyLimitItem.menu.removeAll();
-        for (const [key, label] of KEY_LIMITS) {
-            const item = new PopupMenu.PopupMenuItem(label);
+        for (const key of KEY_LIMITS) {
+            const item = new PopupMenu.PopupMenuItem(this._strings.keyLimits[key]);
             item.setOrnament(key === this._keyLimit
                 ? PopupMenu.Ornament.DOT
                 : PopupMenu.Ornament.NONE);
@@ -647,7 +653,7 @@ export default class WindbarExtension extends Extension {
                 this._settings.set_string('key-limit', key);
                 this._rebuildKeyLimit();
                 if (this._installed)
-                    this._runAction(['keylimit', key], 'Лимит ключей…');
+                    this._runAction(['keylimit', key], this._strings.keyLimitBusy);
             });
             this._keyLimitItem.menu.addMenuItem(item);
         }
@@ -658,8 +664,8 @@ export default class WindbarExtension extends Extension {
             return;
 
         this._protocolItem.menu.removeAll();
-        for (const [key, label] of PROTOCOLS) {
-            const item = new PopupMenu.PopupMenuItem(label);
+        for (const key of PROTOCOLS) {
+            const item = new PopupMenu.PopupMenuItem(this._strings.protocols[key]);
             item.setOrnament(key === this._protocol
                 ? PopupMenu.Ornament.DOT
                 : PopupMenu.Ornament.NONE);
@@ -681,19 +687,19 @@ export default class WindbarExtension extends Extension {
         this._locationsItem.menu.removeAll();
 
         if (this._best) {
-            this._locationsItem.menu.addAction('Лучшая локация', () => this._connect('best'));
+            this._locationsItem.menu.addAction(this._strings.bestLocation, () => this._connect('best'));
             this._locationsItem.menu.addMenuItem(new PopupMenu.PopupSeparatorMenuItem());
         }
 
         if (this._locations.length === 0) {
             this._locationsItem.menu.addAction(
-                this._locationsLoaded ? 'Нет данных' : 'Не удалось загрузить',
+                this._locationsLoaded ? this._strings.noData : this._strings.loadFailed,
                 () => {},
             );
             return;
         }
 
-        for (const [region, regionLocations] of groupLocationsByRegion(this._locations)) {
+        for (const [region, regionLocations] of groupLocationsByRegion(this._locations, this._strings)) {
             const regionItem = new PopupMenu.PopupMenuItem(region, {reactive: false});
             this._locationsItem.menu.addMenuItem(regionItem);
 
@@ -708,7 +714,7 @@ export default class WindbarExtension extends Extension {
         if (available)
             item.connect('activate', () => this._connect(location.target));
 
-        const badge = locationBadge(location);
+        const badge = locationBadge(location, this._strings);
         const label = new St.Label({
             text: badge
                 ? `${formatLocationLabel(location)} (${badge})`
@@ -750,7 +756,7 @@ export default class WindbarExtension extends Extension {
         const local = localFavoriteLocations(this._locations, this._favoriteLocations);
 
         if (local.length === 0) {
-            this._favoritesItem.menu.addAction('Нет избранного', () => {});
+            this._favoritesItem.menu.addAction(this._strings.noFavorites, () => {});
         } else {
             for (const location of local) {
                 this._favoritesItem.menu.addAction(
@@ -801,7 +807,7 @@ export default class WindbarExtension extends Extension {
 
         if (!shouldShowError(this._errorUntil, GLib.get_monotonic_time())) {
             this._errorUntil = 0;
-            this._statusItem.label.text = statusSummary(status);
+            this._statusItem.label.text = statusSummary(status, this._strings);
         }
 
         this._updateStatusWidgets(status);
@@ -809,7 +815,7 @@ export default class WindbarExtension extends Extension {
 
     _updateStatusWidgets(status) {
         if (!this._busy)
-            this._toggleItem.label.text = toggleLabel(status);
+            this._toggleItem.label.text = toggleLabel(status, false, this._strings);
         if (shouldApplyFirewall(status, this._firewallItem.state, this._firewallPending)) {
             this._firewallSyncing = true;
             try {

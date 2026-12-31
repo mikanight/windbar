@@ -4,6 +4,7 @@ import {
     PANEL_POSITIONS,
     isKnownPanelPosition,
 } from './constants.js';
+import {stringsFor} from './i18n.js';
 import {clampPollInterval} from './ui-model.js';
 import {
     statusSummary,
@@ -52,24 +53,38 @@ const disconnected = {
 };
 
 test('constants: протоколы уникальны и содержат auto', () => {
-    const keys = PROTOCOLS.map(([key]) => key);
+    const keys = PROTOCOLS;
     equals(new Set(keys).size, keys.length, 'unique protocol keys');
     equals(keys[0], 'auto', 'auto first');
     check(keys.includes('wireguard'), 'wireguard present');
-    for (const [, label] of PROTOCOLS)
-        check(typeof label === 'string' && label.length > 0, 'protocol label');
+    for (const language of ['ru', 'en']) {
+        const labels = stringsFor(language).protocols;
+        for (const key of PROTOCOLS)
+            check(typeof labels[key] === 'string' && labels[key].length > 0,
+                `${language} protocol label ${key}`);
+    }
 });
 
 test('constants: лимит ключей содержит keep и delete', () => {
-    const keys = KEY_LIMITS.map(([key]) => key);
+    const keys = KEY_LIMITS;
     equals(keys, ['keep', 'delete'], 'key limit values');
-    for (const [, label] of KEY_LIMITS)
-        check(typeof label === 'string' && label.length > 0, 'key limit label');
+    for (const language of ['ru', 'en']) {
+        const labels = stringsFor(language).keyLimits;
+        for (const key of KEY_LIMITS)
+            check(typeof labels[key] === 'string' && labels[key].length > 0,
+                `${language} key limit label ${key}`);
+    }
 });
 
 test('constants: позиции панели и валидация', () => {
-    const keys = PANEL_POSITIONS.map(([key]) => key);
+    const keys = PANEL_POSITIONS;
     equals(keys, ['center', 'left', 'right'], 'positions');
+    for (const language of ['ru', 'en']) {
+        const labels = stringsFor(language).panelPositions;
+        for (const key of PANEL_POSITIONS)
+            check(typeof labels[key] === 'string' && labels[key].length > 0,
+                `${language} panel position label ${key}`);
+    }
     check(isKnownPanelPosition('left'), 'left known');
     check(!isKnownPanelPosition('top'), 'top unknown');
     check(!isKnownPanelPosition(''), 'empty unknown');
@@ -272,6 +287,25 @@ test('ui: группировка локаций по регионам', () => {
     equals(east.map(item => item.target), ['A', 'C'], 'group entries');
     equals(groupLocationsByRegion([]).length, 0, 'empty');
     equals(groupLocationsByRegion(null).length, 0, 'null');
+});
+
+test('ui: английская локализация сводки, кнопки и подписей', () => {
+    const en = stringsFor('en');
+    const text = statusSummary({...connected, loggedIn: false}, en);
+    check(text.includes('Connected: Warsaw - Vistula'), 'connected prefix');
+    check(text.includes('not logged in'), 'not logged in marker');
+    equals(statusSummary(disconnected, en), 'Disconnected', 'disconnected summary');
+    equals(toggleLabel(connected, false, en), 'Disconnect', 'disconnect label');
+    equals(toggleLabel(disconnected, false, en), 'Connect', 'connect label');
+    equals(toggleLabel(connected, true, en), 'In progress…', 'busy label');
+    equals(shortError(new Error(''), en), 'unknown error', 'unknown error');
+    equals(locationBadge({disabled: true}, en), 'Unavailable', 'disabled badge');
+    const groups = groupLocationsByRegion([
+        {region: 'US East', target: 'A'},
+        {region: 'Asia', target: 'B'},
+        {region: '', target: 'C'},
+    ], en);
+    equals(groups.map(([region]) => region), ['Asia', 'US East', 'Other'], 'English fallback group last');
 });
 
 test('ui: локальное избранное фильтрует по набору', () => {

@@ -11,6 +11,7 @@ run_test parser-test.js
 run_test mask-test.js
 run_test sources-test.js
 run_test cli-test.js
+run_test i18n-test.js
 run_test ui-model-test.js
 
 if command -v windscribe-cli >/dev/null 2>&1; then

@@ -1,3 +1,5 @@
+import {stringsFor} from './i18n.js';
+
 
 export const MIN_POLL_INTERVAL = 5;
 export const MAX_POLL_INTERVAL = 3600;
@@ -9,26 +11,26 @@ export function clampPollInterval(value) {
     return Math.min(MAX_POLL_INTERVAL, Math.max(MIN_POLL_INTERVAL, Math.trunc(number)));
 }
 
-export function statusSummary(status) {
+export function statusSummary(status, strings = stringsFor('ru')) {
     const value = status ?? {};
     const parts = [];
     if (value.connected)
-        parts.push(`Подключено: ${value.location || '…'}`);
+        parts.push(`${strings.connected}: ${value.location || '…'}`);
     else
-        parts.push('Отключено');
+        parts.push(strings.disconnected);
     if (value.protocol)
         parts.push(value.protocol);
     if (value.connected && value.ip)
         parts.push(`IP ${value.ip}`);
     if (value.loggedIn === false)
-        parts.push('не выполнен вход');
+        parts.push(strings.notLoggedIn);
     return parts.join('  ·  ');
 }
 
-export function toggleLabel(status, busy = false) {
+export function toggleLabel(status, busy = false, strings = stringsFor('ru')) {
     if (busy)
-        return 'Выполняется…';
-    return status?.connected ? 'Отключить' : 'Подключить';
+        return strings.working;
+    return status?.connected ? strings.disconnect : strings.connect;
 }
 
 export function shouldShowRotate(status) {
@@ -53,9 +55,9 @@ export function shouldNotifyConnected({busy, succeeded, status} = {}) {
     return !busy && succeeded === true && status?.connected === true;
 }
 
-export function shortError(error) {
+export function shortError(error, strings = stringsFor('ru')) {
     return String(error?.message ?? error ?? '').split('\n').filter(Boolean).pop() ||
-        'неизвестная ошибка';
+        strings.unknownError;
 }
 
 export function connectArgs(protocol, target) {
@@ -74,12 +76,12 @@ export function isLocationAvailable(location) {
     return value.pro !== true && value.disabled !== true;
 }
 
-export function locationBadge(location) {
+export function locationBadge(location, strings = stringsFor('ru')) {
     const value = location ?? {};
     if (value.pro === true)
         return 'Pro';
     if (value.disabled === true)
-        return 'Недоступно';
+        return strings.unavailable;
     return '';
 }
 
@@ -89,9 +91,9 @@ export function formatLocationLabel(location) {
     return location.nickname;
 }
 
-export function groupLocationsByRegion(locations) {
+export function groupLocationsByRegion(locations, strings = stringsFor('ru')) {
     const byRegion = new Map();
-    const fallback = 'Другое';
+    const fallback = strings.other;
     for (const location of locations ?? []) {
         const region = location.region || fallback;
         if (!byRegion.has(region))

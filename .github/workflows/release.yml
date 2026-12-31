@@ -31,6 +31,9 @@ jobs:
       - name: CLI resilience tests
         run: gjs -m cli-test.js
 
+      - name: Localization tests
+        run: gjs -m i18n-test.js
+
       - name: UI model tests
         run: gjs -m ui-model-test.js
 
@@ -53,6 +56,7 @@ jobs:
             parser.js \
             constants.js \
             ui-model.js \
+            i18n.js \
             windbar-connected.svg \
             windbar-disconnected.svg \
             stylesheet.css \

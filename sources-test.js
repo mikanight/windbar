@@ -23,6 +23,7 @@ const sourceFiles = [
     'prefs.js',
     'constants.js',
     'ui-model.js',
+    'i18n.js',
     'stylesheet.css',
     'metadata.json',
     'test.sh',
@@ -35,6 +36,7 @@ const packagedFiles = [
     'parser.js',
     'constants.js',
     'ui-model.js',
+    'i18n.js',
     'windbar-connected.svg',
     'windbar-disconnected.svg',
     'stylesheet.css',
@@ -85,7 +87,7 @@ test('sources: нет учётных данных и токенов', () => {
 test('sources: рабочие модули не логируют в системный журнал', () => {
     const pattern = /\b(?:log|logError)\s*\(|console\.(?:log|error|warn)\s*\(|\bprint(?:err)?\s*\(/;
     for (const file of ['extension.js', 'cli.js', 'parser.js', 'prefs.js',
-        'ui-model.js', 'constants.js']) {
+        'ui-model.js', 'constants.js', 'i18n.js']) {
         let text = readText(file);
         text = text.replace(/'(?:\\.|[^'\\])*'/g, "''").replace(/"(?:\\.|[^"\\])*"/g, '""');
         text = text.replace(/^\s*\/\/.*$/gm, '');
@@ -176,7 +178,7 @@ test('sources: упаковка совпадает с CI и README', () => {
     }
     for (const readmeFile of ['README.md', 'README.en.md']) {
         const text = readText(readmeFile);
-        for (const file of ['cli.js', 'parser.js', 'constants.js', 'ui-model.js',
+        for (const file of ['cli.js', 'parser.js', 'constants.js', 'ui-model.js', 'i18n.js',
             'windbar-connected.svg', 'windbar-disconnected.svg', 'stylesheet.css'])
             check(text.includes(`--extra-source=${file}`), `${readmeFile} misses --extra-source=${file}`);
     }
@@ -272,7 +274,7 @@ test('sources: опрос статуса защищён от повторног�
 
     const reset = methodBody(text, '_resetToDisconnected');
     check(reset !== '', '_resetToDisconnected found');
-    for (const part of ['this._status = null', "label.text = 'Подключить'", 'this._rotateItem.visible = false',
+    for (const part of ['this._status = null', 'label.text = this._strings.connect', 'this._rotateItem.visible = false',
         'this._pinItem.visible = false', 'this._icon.gicon = this._disconnectedIcon', 'this._errorUntil = 0']) {
         check(reset.includes(part), `_resetToDisconnected misses ${part}`);
     }
@@ -304,7 +306,8 @@ test('sources: загрузка локаций не запускается бе�
     const load = methodBody(text, '_loadLocations');
     check(load !== '', '_loadLocations found');
     check(load.includes('!this._installed'), '_loadLocations requires an installed CLI');
-    check(load.includes('shortError(locationsError)'), '_loadLocations reports shortError');
+    check(load.includes('shortError(locationsError, this._strings)'),
+        '_loadLocations reports shortError');
 });
 
 test('sources: команды ip проверяются полностью, включая второй аргумент', () => {
@@ -409,14 +412,25 @@ test('sources: PROTOCOLS определён только в constants.js', () =>
     check(readText('constants.js').includes('export const PROTOCOLS'), 'constants exports PROTOCOLS');
 });
 
-test('sources: constants.js и ui-model.js не зависят от Shell', () => {
-    for (const file of ['constants.js', 'ui-model.js'])
+test('sources: constants.js, ui-model.js и i18n.js не зависят от Shell', () => {
+    for (const file of ['constants.js', 'ui-model.js', 'i18n.js'])
         check(!readText(file).includes('gi://'), `${file} imports gi`);
 });
 
-test('sources: ui-model покрыт тестами и подключён в test.sh', () => {
+test('sources: ui-model и i18n покрыты тестами и подключены в test.sh', () => {
     check(readText('test.sh').includes('ui-model-test.js'), 'test.sh runs ui-model-test');
     check(readText('.github/workflows/release.yml').includes('ui-model-test.js'), 'CI runs ui-model-test');
+    check(readText('test.sh').includes('i18n-test.js'), 'test.sh runs i18n-test');
+    check(readText('.github/workflows/release.yml').includes('i18n-test.js'), 'CI runs i18n-test');
+});
+
+test('sources: язык интерфейса определяется автоматически из локали', () => {
+    for (const file of ['extension.js', 'prefs.js']) {
+        const text = readText(file);
+        check(text.includes('detectLanguage(GLib.get_language_names())'), `${file} detects locale language`);
+        check(text.includes('stringsFor('), `${file} uses localized strings`);
+    }
+    check(readText('extension.js').includes('this._strings.ipHidden'), 'extension localizes the IP mask');
 });
 
 runner.finish('sources');

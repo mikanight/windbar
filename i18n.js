@@ -1,0 +1,156 @@
+export const SUPPORTED_LANGUAGES = ['ru', 'en'];
+
+const RU = {
+    statusChecking: 'Проверка Windscribe…',
+    connect: 'Подключить',
+    disconnect: 'Отключить',
+    working: 'Выполняется…',
+    locations: 'Локации',
+    favorites: 'Избранное',
+    windscribeFavorites: 'Избранное Windscribe',
+    protocol: 'Протокол',
+    keyLimit: 'Лимит ключей',
+    firewall: 'Брандмауэр',
+    rotateIp: 'Сменить IP',
+    pinIp: 'Закрепить текущий IP',
+    unpinIp: 'Открепить текущий IP',
+    copyLoginCommand: 'Скопировать команду входа',
+    refresh: 'Обновить',
+    connected: 'Подключено',
+    disconnected: 'Отключено',
+    notLoggedIn: 'не выполнен вход',
+    unknownError: 'неизвестная ошибка',
+    unavailable: 'Недоступно',
+    other: 'Другое',
+    cliMissing: 'windscribe-cli не найден',
+    serviceNotRunning: 'Windscribe не запущен',
+    loadFavoritesFailed: 'Не удалось загрузить избранное',
+    loadLocationsFailed: 'Не удалось загрузить локации',
+    error: 'Ошибка',
+    connectedNotification: 'Подключение выполнено, можно выпить пивка',
+    connectionInProgress: 'Подключение уже выполняется…',
+    rotateIpBusy: 'Смена IP…',
+    pinIpBusy: 'Закрепление IP…',
+    noIpToUnpin: 'Нет IP для открепления',
+    unpinIpBusy: 'Открепление IP…',
+    operationInProgress: 'Дождитесь завершения операции…',
+    loginCopied: 'Команда входа скопирована в буфер обмена',
+    keyLimitBusy: 'Лимит ключей…',
+    bestLocation: 'Лучшая локация',
+    noData: 'Нет данных',
+    loadFailed: 'Не удалось загрузить',
+    noFavorites: 'Нет избранного',
+    ipHidden: '[IP скрыт]',
+    prefsConnection: 'Подключение',
+    prefsDefaultProtocol: 'Протокол по умолчанию',
+    prefsDefaultProtocolSubtitle: 'Используется при подключении к локации',
+    prefsKeyLimit: 'Лимит ключей WireGuard',
+    prefsKeyLimitSubtitle: 'Что делать при достижении лимита ключей',
+    prefsPollInterval: 'Интервал обновления',
+    prefsPollIntervalSubtitle: 'Как часто обновлять статус (в секундах)',
+    prefsPanelPosition: 'Позиция на панели',
+    prefsPanelPositionSubtitle: 'Где отображать индикатор в верхней панели',
+    protocols: {
+        auto: 'Авто',
+        wireguard: 'WireGuard',
+        udp: 'OpenVPN UDP',
+        tcp: 'OpenVPN TCP',
+        stealth: 'Stealth',
+        wstunnel: 'WStunnel',
+    },
+    keyLimits: {
+        keep: 'Оставить старый ключ',
+        delete: 'Удалить старый ключ',
+    },
+    panelPositions: {
+        center: 'По центру (рядом с часами)',
+        left: 'Слева',
+        right: 'Справа',
+    },
+};
+
+const EN = {
+    statusChecking: 'Checking Windscribe…',
+    connect: 'Connect',
+    disconnect: 'Disconnect',
+    working: 'In progress…',
+    locations: 'Locations',
+    favorites: 'Favorites',
+    windscribeFavorites: 'Windscribe favorites',
+    protocol: 'Protocol',
+    keyLimit: 'Key limit',
+    firewall: 'Firewall',
+    rotateIp: 'Rotate IP',
+    pinIp: 'Pin current IP',
+    unpinIp: 'Unpin current IP',
+    copyLoginCommand: 'Copy login command',
+    refresh: 'Refresh',
+    connected: 'Connected',
+    disconnected: 'Disconnected',
+    notLoggedIn: 'not logged in',
+    unknownError: 'unknown error',
+    unavailable: 'Unavailable',
+    other: 'Other',
+    cliMissing: 'windscribe-cli not found',
+    serviceNotRunning: 'Windscribe is not running',
+    loadFavoritesFailed: 'Failed to load favorites',
+    loadLocationsFailed: 'Failed to load locations',
+    error: 'Error',
+    connectedNotification: 'Connection established — time for a beer',
+    connectionInProgress: 'Connection already in progress…',
+    rotateIpBusy: 'Rotating IP…',
+    pinIpBusy: 'Pinning IP…',
+    noIpToUnpin: 'No IP to unpin',
+    unpinIpBusy: 'Unpinning IP…',
+    operationInProgress: 'Please wait for the current operation to finish…',
+    loginCopied: 'Login command copied to clipboard',
+    keyLimitBusy: 'Applying key limit…',
+    bestLocation: 'Best location',
+    noData: 'No data',
+    loadFailed: 'Failed to load',
+    noFavorites: 'No favorites',
+    ipHidden: '[IP hidden]',
+    prefsConnection: 'Connection',
+    prefsDefaultProtocol: 'Default protocol',
+    prefsDefaultProtocolSubtitle: 'Used when connecting to a location',
+    prefsKeyLimit: 'WireGuard key limit',
+    prefsKeyLimitSubtitle: 'What to do when the key limit is reached',
+    prefsPollInterval: 'Refresh interval',
+    prefsPollIntervalSubtitle: 'How often to update the status (seconds)',
+    prefsPanelPosition: 'Panel position',
+    prefsPanelPositionSubtitle: 'Where to show the indicator in the top panel',
+    protocols: {
+        auto: 'Auto',
+        wireguard: 'WireGuard',
+        udp: 'OpenVPN UDP',
+        tcp: 'OpenVPN TCP',
+        stealth: 'Stealth',
+        wstunnel: 'WStunnel',
+    },
+    keyLimits: {
+        keep: 'Keep the old key',
+        delete: 'Delete the old key',
+    },
+    panelPositions: {
+        center: 'Center (next to the clock)',
+        left: 'Left',
+        right: 'Right',
+    },
+};
+
+export function detectLanguage(languageNames) {
+    const names = Array.isArray(languageNames) ? languageNames : [languageNames];
+    for (const value of names) {
+        const language = String(value ?? '')
+            .trim()
+            .toLowerCase()
+            .split(/[._@-]/)[0];
+        if (SUPPORTED_LANGUAGES.includes(language))
+            return language;
+    }
+    return 'en';
+}
+
+export function stringsFor(language) {
+    return language === 'ru' ? RU : EN;
+}

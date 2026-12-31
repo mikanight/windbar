@@ -22,6 +22,12 @@ test('mask: IPv4 в тексте, скобках и с портом', () => {
     equals(maskAddresses(`public ${ip}.`), 'public [IP скрыт].', 'trailing dot');
 });
 
+test('mask: пользовательская подпись для английского интерфейса', () => {
+    const ip = v4(203, 0, 113, 42);
+    equals(maskAddresses(`Connection failed: ${ip}`, '[IP hidden]'),
+        'Connection failed: [IP hidden]', 'custom placeholder');
+});
+
 test('mask: IPv6 сжатый, полный и ::', () => {
     const short = v6('2001', 'db8', '', '1');
     const full = v6('2001', 'db8', '85a3', '', '8a2e', '370', '7334');

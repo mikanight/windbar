@@ -1,23 +1,23 @@
 export const PROTOCOLS = [
-    ['auto', 'Авто'],
-    ['wireguard', 'WireGuard'],
-    ['udp', 'OpenVPN UDP'],
-    ['tcp', 'OpenVPN TCP'],
-    ['stealth', 'Stealth'],
-    ['wstunnel', 'WStunnel'],
+    'auto',
+    'wireguard',
+    'udp',
+    'tcp',
+    'stealth',
+    'wstunnel',
 ];
 
 export const KEY_LIMITS = [
-    ['keep', 'Оставить старый ключ'],
-    ['delete', 'Удалить старый ключ'],
+    'keep',
+    'delete',
 ];
 
 export const PANEL_POSITIONS = [
-    ['center', 'По центру (рядом с часами)'],
-    ['left', 'Слева'],
-    ['right', 'Справа'],
+    'center',
+    'left',
+    'right',
 ];
 
 export function isKnownPanelPosition(key) {
-    return PANEL_POSITIONS.some(([position]) => position === key);
+    return PANEL_POSITIONS.includes(key);
 }
